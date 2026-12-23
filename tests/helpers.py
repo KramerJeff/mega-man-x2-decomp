@@ -16,7 +16,7 @@ def assemble(main_asm):
     import os
     import tempfile
 
-    from tools.check_build import run_asar
+    from tools.asar import run_asar
 
     fd, out = tempfile.mkstemp(suffix=".sfc")
     os.close(fd)
