@@ -1,14 +1,9 @@
-import os
-
 import pytest
 
 from tests.helpers import make_rom
 from tools.hints import CodePointer, CodePointerHalves, CodeTable, DataPointer, DataPointerPair, DataTable, Entry, Hints, JumpTable, LongDataTable, RecordPointers
 from tools.trace import trace
 from tools.validate_hints import Problem, validate
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
 
 def traced(chunks, count, check_count=None):
     rom = make_rom(chunks)

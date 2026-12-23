@@ -5,7 +5,7 @@ from tools.decode import decode
 from tools.emit import emit
 from tools.extract_assets import Asset, extract
 from tools.opcodes import OPCODES
-from tools.rom import pc_to_snes, snes_to_pc
+from tools.rom import snes_to_pc
 from tools.symbols import Symbols
 from tools.hints import CodePointer, CodePointerHalves, CodeTable, DataPointer, DataPointerPair, DataTable, JumpTable, LongDataTable, RecordPointers
 from tools.trace import CodeMap, Entry, Hints, TableUse, trace
@@ -766,10 +766,6 @@ def test_long_table_entry_mirror_c0_renders_suffix(tmp_path):
     emit(rom, cm, Symbols(), tmp_path)
     assert "dl code_01C000|$C00000" in (tmp_path / "bank_00.asm").read_text()
     assert assemble(tmp_path / "main.asm") == rom
-
-
-def _payload_assets():
-    return [Asset("drv", 0x09800D, 4, "data"), Asset("pad", 0x09801A, 2, "data")]
 
 
 def _header_asset_rom():
