@@ -1,0 +1,167 @@
+# Roadmap
+
+Goal: Mega Man X2 (USA) as named, documented 65816 source that rebuilds to a byte-identical ROM.
+
+Done means all of these hold:
+
+- `python tools/check_build.py` prints `MATCH 637079014421563283cded6aeaa0604597b2e33c`.
+- Every routine has a real name and a note. No `code_BBAAAA` names are left.
+- Every data label has a real name. Branch targets inside a routine are local labels.
+- Every pointer is a label, so any bank can move by one byte and the game plays the same.
+- The Cx4 program and the sound driver are source, not `db` bytes.
+- The source is split into files by game system.
+
+Not in this roadmap: a C port. It gets its own roadmap after Phase 8.
+
+## What we know about the ROM
+
+Measured on 2026-12-23 from the ROM in the repo root.
+
+| Fact | Value |
+| --- | --- |
+| File | `Mega Man X2 (USA).sfc`, 1,572,864 bytes, no copier header |
+| sha1 | `637079014421563283cded6aeaa0604597b2e33c` |
+| CRC32 | `947B0355` (the same dump the recomp uses) |
+| Mapping | LoROM, header at `$00:7FC0`, 48 banks |
+| Chip | Cx4 (chipset byte `$F3`, sub-type `$10` at `$00:7FBF`) |
+| Save RAM | None. Passwords only. |
+| Size byte | `$0B` (2 MB) on a 1.5 MB ROM, so the checksum counts the last 512 KB twice |
+| Reset | `$00:8000` |
+| NMI, IRQ | `$00:1FEF`, `$00:1FF3`. Both are in RAM. Every other vector is `$00:1FF7`. |
+
+How X2 differs from X1:
+
+| Difference | What it means for us |
+| --- | --- |
+| Interrupt handlers and a driver block run from RAM at `$7E:2000` and up. Reset copies them out of ROM. | The tracer needs a new hint for code that runs at a different address than it is stored at. asar builds it with `base`. |
+| Cx4 chip. Its program is in the game ROM, in a different instruction set (Hitachi HG51B). | We need a small HG51B decoder and encoder. Any emulator we log from must run the Cx4. |
+| Code is in banks `$00-$04`, `$07`, `$08`, and some in `$15`, `$29`, `$2A` (from the recomp's instruction list, which covers only 4.6% of the ROM). | Do not assume X1's bank map. |
+| Under 15% of the bytes in any code bank match X1. | X1's hints, names and structs cannot be copied. They are a guide to what to look for. |
+| Banks `$09`, `$2D`, `$2E` share 29%, 44% and 31% of their bytes with X1. | Likely the sound driver and shared samples or graphics. Not checked yet. |
+
+## What the recomp gives us
+
+Repo: https://github.com/mstan/MegaManX2Recomp (PolyForm Noncommercial).
+
+Rule: read it and compare against it. Never copy its code or data files into this repo.
+
+| Source in the recomp | Use |
+| --- | --- |
+| `docs/CX4.md` | Cx4 register map at `$7F40-$7FAF`, how the program starts, the boot self-test |
+| `README.md` | RAM interrupt handlers, the un-armed IRQ spin loop, when NMI is armed |
+| `symbols/instruction_metadata.tsv` | 32,462 instruction starts with M/X flags. A local cross-check for our tracer. It comes from bogaa/dizProjects (kandowontu). |
+| `recomp/tier2_coverage.json` | 805 call and jump sites inside the RAM code. A cross-check for Phase 3. |
+| `docs/COVERAGE_2026-10-18.md` | Checkpoint variable `$1FB4`, loader at `$00:976C`, stage numbers `$01-$0C` |
+| `docs/OAM_SURVEY.md`, `docs/WIDESCREEN.md` | Sprite, HUD and camera findings to check our names against |
+
+It has no names: the upstream label file holds one label (`Emulation_RESET`).
+
+## Lessons from the X1 decomp
+
+Each row is something X1 found late. X2 does it from the start.
+
+| X1 lesson | What X2 does |
+| --- | --- |
+| Static tracing left 22 data reads and 732 data-bank guesses open until `rom_facts` logged the real ROM, 10 days in. | Build the logging emulator and test movies in Phase 2, before deep tracing. |
+| No full playthrough was ever recorded. The movies used pokes. | Record one full input movie, intro to ending, in Phase 2. Keep it as the main test. |
+| 63 hints were workarounds for pushes and pulls not being paired. | Port the final tracer, with paired pushes, direct page and index tracking, in Phase 1. |
+| 550 generated one-word tables were later replaced by `record_pointers`. | Use `record_pointers` and `offset_tables` from the first data wave. |
+| 60 of 191 enemy notes were wrong because they were written from helpers only. | A note is written only after reading every state of the routine. |
+| 49 enemies kept `enemy_type_NN` because graphics were never compared. | Render each object's sprites in Phase 7 and name from the picture and the official name list. |
+| 7,700 of 12,068 labels kept generated names. | Data labels are named with their table. Branch labels become local labels. |
+| 4 trace stops and 560 conflicts were explained but never modelled. | Zero stops and zero conflicts is an exit condition of Phase 3. |
+| Relative-offset tables broke shifted builds until they were typed. | `shift_build --all` runs at the end of every data wave, not once at the end. |
+| The suite got slow (110 s) before xdist was added. | xdist and the `real_rom` marker from the first test. |
+| Unknown hint keys and unused hints hid mistakes. | Strict hint loading and `validate_hints` are part of the gate from Phase 1. |
+
+## Phases
+
+Times assume the X1 pace (phases 1 to 3 of X1 took 8 days). Total: about 10 to 13 working days.
+
+Every phase ends with the gate passing: `python -m pytest`, then `python tools/check_build.py` printing `MATCH`.
+
+### Phase 0: scaffold (done 2026-12-23)
+
+- Git repo, `.gitignore` that keeps the ROM and generated files out, `CLAUDE.md`, `README.md`, this roadmap.
+
+### Phase 1: foundation tools (1 day)
+
+Port the generic tools from `../mega-man-x-decomp`, one tool per commit, its test file first.
+
+1. `rom` (X2 name, sha1, env `MMX2_ROM`, checksum with the mirrored tail), `opcodes`, `decode`.
+2. `hints`, `validate_hints`, `trace`, `structs`, `hardware`.
+3. `emit`, `emit_data`, `layout`, `symbols`, `rename_symbols`, `check_build`.
+4. `suggest`, `name_queue`, `report`, `progress`.
+
+Leave out everything X1-specific: the hint files, `shift_build`'s bank list, the X1 scheduler rules.
+
+Exit: `check_build` prints `MATCH` from a trace of the reset vector alone, with the rest as `db`.
+
+### Phase 2: ground truth from play (1 day)
+
+1. Pick the logging emulator. First choice is the LakeSnes core X1 used, if it runs the Cx4. If not, drive Mesen2 by Lua script.
+2. Record input movies: one full playthrough, plus short ones per stage, password screen, deaths and both endings.
+3. Port `rom_facts`, `import_cdl`, `import_db_trace`. Log which bytes run as code, with M/X, data bank and direct page.
+4. Compare the logged instruction starts with the recomp's list. Explain every difference.
+
+Exit: a committed facts file (addresses only, no ROM bytes) and a movie set that reaches every stage.
+
+### Phase 3: full code coverage (1 to 2 days)
+
+1. New hint `ram_code` (ROM start, RAM base, length). Trace the block at `$7E:2000` and the vectors that point into it.
+2. Boot, NMI, IRQ, the main loop and whatever X2 uses to dispatch tasks. Write `docs/systems/boot_and_interrupts.md`.
+3. Jump tables and code pointers, wave by wave: engine, player, objects, enemies, bosses, menus.
+4. Every jump, call and code pointer is a label.
+
+Exit: every logged instruction is traced. Raw jumps 0, raw table words 0, stops 0, conflicts 0.
+
+### Phase 4: Cx4 (1 day)
+
+1. Find the Cx4 program in the ROM from the entry addresses the game writes to `$7F49-$7F4F`.
+2. Write `tools/cx4_decode.py` and an encoder, test-first, against the HG51B instruction set.
+3. Emit the program as source that assembles back to the same bytes.
+4. Name each Cx4 routine by what the game uses it for (wireframes, sprite scaling, maths). Write `docs/systems/cx4.md`.
+
+Exit: no Cx4 program byte is `db`.
+
+### Phase 5: typed data and relocation (2 to 3 days)
+
+1. Data bank tracking, data labels, `data_tables`, `record_pointers`, `offset_tables`.
+2. Stage data: layouts, screens, chunks, blocks, collision.
+3. Graphics: find the compression format (check against X1's `gfx_decompress`), stream headers, tile banks, DMA records.
+4. Sprites: metasprites, animation tables, palettes, hitboxes.
+5. Port `shift_build` and `play_shifted`. Run `shift_build --all` after each wave.
+
+Exit: raw data refs 0. One ROM with an extra byte in every bank that has room plays the full movie the same as the original.
+
+### Phase 6: sound (1 day)
+
+1. Find the upload routine and table. Compare bank `$09` with X1's driver.
+2. Port `spc_decode`, `spc_trace`, `emit_spc`, `spc_track`. The driver becomes source.
+3. Type samples, tracks and sound effects.
+
+Exit: the driver is matching source and every track pointer is a label.
+
+### Phase 7: names, structs, file layout, notes (2 to 3 days)
+
+1. RAM map and object structs first, from the logs: player, object slots, camera, stage state.
+2. Name wave by wave with `name_queue`: engine, player, weapons, objects, enemies, bosses, menus, story scenes.
+3. Each wave also moves its code into files with `config/layout.yaml` and writes its note in `docs/systems/`.
+4. Render every object's sprites. Name enemies, bosses and items from the picture and the official names.
+5. Name data labels with their tables. Turn branch labels into local labels.
+
+Exit: named routines 100%, named data labels 100%, one note per system.
+
+### Phase 8: audit (1 day)
+
+1. Check every note against its code again, by a reviewer that did not write it.
+2. Run the full movie on the all-bank shifted ROM one last time.
+3. Regenerate `docs/COVERAGE.md` and the README status table. Close or log every open issue.
+
+Exit: every "Done" line at the top of this file holds.
+
+## Open questions
+
+- Does LakeSnes run the Cx4 well enough to log from? Answered in Phase 2, step 1.
+- Is the X2 sound driver the X1 driver? Answered in Phase 6, step 1.
+- How does asar take the Cx4 program: macros that write 16-bit words, or bytes our encoder writes to an include file? Decided in Phase 4.

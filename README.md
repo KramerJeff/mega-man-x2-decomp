@@ -1,0 +1,18 @@
+# Mega Man X2 decompilation
+
+Mega Man X2 (SNES, USA) as readable, named, documented 65816 source that rebuilds to a byte-identical ROM.
+
+You need your own legally obtained ROM. This repo contains no game code or data.
+
+- The plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- Rules and environment: `CLAUDE.md`.
+
+## Status
+
+Phase 0 of 8 done (2026-12-23): the repo is scaffolded. No tools yet.
+
+## Setup
+
+1. Install Python 3.12.
+2. Put `Mega Man X2 (USA).sfc` (sha1 `637079014421563283cded6aeaa0604597b2e33c`) in the repo root, or set env `MMX2_ROM` to its path.
+3. Download asar 1.91 from https://github.com/RPGHacker/asar/releases and put `asar.exe` in `tools/bin/`.
