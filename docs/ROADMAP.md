@@ -83,7 +83,7 @@ Every phase ends with the gate passing: `python -m pytest`, then `python tools/c
 
 - Git repo, `.gitignore` that keeps the ROM and generated files out, `CLAUDE.md`, `README.md`, this roadmap.
 
-### Phase 1: foundation tools (1 day)
+### Phase 1: foundation tools (done 2026-12-23)
 
 Port the generic tools from `../mega-man-x-decomp`, one tool per commit, its test file first.
 
@@ -93,6 +93,8 @@ Port the generic tools from `../mega-man-x-decomp`, one tool per commit, its tes
 4. `suggest`, `name_queue`, `report`, `progress`.
 
 Leave out everything X1-specific: the hint files, `shift_build`'s bank list, the X1 scheduler rules.
+
+Also left for later: the sound parts of `emit` (Phase 6), the X1 forms in `offset_words` (Phase 5), the logged data banks (Phase 2) and the C port count in `progress` (Phase 9). A stack switch leaves the data bank unknown.
 
 Exit: `check_build` prints `MATCH` from a trace of the reset vector alone, with the rest as `db`.
 
