@@ -1,6 +1,6 @@
 # Roadmap
 
-Goal: Mega Man X2 (USA) as named, documented 65816 source that rebuilds to a byte-identical ROM.
+Goal: Mega Man X2 (USA) as named, documented 65816 source that rebuilds to a byte-identical ROM, then a C port that behaves the same frame by frame.
 
 Done means all of these hold:
 
@@ -10,8 +10,7 @@ Done means all of these hold:
 - Every pointer is a label, so any bank can move by one byte and the game plays the same.
 - The Cx4 program and the sound driver are source, not `db` bytes.
 - The source is split into files by game system.
-
-Not in this roadmap: a C port. It gets its own roadmap after Phase 8.
+- The whole game runs in C and matches the ROM on every frame of a full playthrough (Phase 9).
 
 ## What we know about the ROM
 
@@ -76,7 +75,7 @@ Each row is something X1 found late. X2 does it from the start.
 
 ## Phases
 
-Times assume the X1 pace (phases 1 to 3 of X1 took 8 days). Total: about 10 to 13 working days.
+Times assume the X1 pace (phases 1 to 3 of X1 took 8 days). Total: about 15 to 19 working days.
 
 Every phase ends with the gate passing: `python -m pytest`, then `python tools/check_build.py` printing `MATCH`.
 
@@ -158,7 +157,26 @@ Exit: named routines 100%, named data labels 100%, one note per system.
 2. Run the full movie on the all-bank shifted ROM one last time.
 3. Regenerate `docs/COVERAGE.md` and the README status table. Close or log every open issue.
 
-Exit: every "Done" line at the top of this file holds.
+Exit: every "Done" line at the top of this file holds, except the C port line.
+
+### Phase 9: behavioural C port (5 to 6 days)
+
+A C port cannot match bytes. It is proved by playing in step with the ROM.
+
+1. Harness: `port/`, a headless emulator core that runs the Cx4, and a routine harness. Each routine runs in the ROM and in C; all work RAM, registers and flags must match.
+2. Bus layer for hardware registers, the Cx4 registers at `$7F40-$7FAF`, and the code that the original runs from RAM.
+3. Port in the Phase 7 order: shared helpers, player, weapons, objects, enemies, bosses, menus, story scenes, the main loop and boot.
+4. The Cx4 program in C, checked against the chip core routine by routine.
+5. The sound driver in C, checked tick by tick.
+6. Whole game: `mmx2.exe` plays the game in C, and `--verify` compares it with the ROM after every frame over the full playthrough movie.
+
+Rules:
+
+- No inline assembly.
+- No code whose only purpose is to make the RAM comparison pass.
+- Keep an original-game bug only when the disassembly shows it, and write it up in `docs/systems/bugs.md`.
+
+Exit: every routine is in C, and the full playthrough movie from Phase 2 matches the ROM on every frame.
 
 ## Open questions
 

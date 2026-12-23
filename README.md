@@ -1,6 +1,6 @@
 # Mega Man X2 decompilation
 
-Mega Man X2 (SNES, USA) as readable, named, documented 65816 source that rebuilds to a byte-identical ROM.
+Mega Man X2 (SNES, USA) as readable, named, documented 65816 source that rebuilds to a byte-identical ROM, plus a planned C port that behaves the same frame by frame.
 
 You need your own legally obtained ROM. This repo contains no game code or data.
 
@@ -9,7 +9,7 @@ You need your own legally obtained ROM. This repo contains no game code or data.
 
 ## Status
 
-Phase 0 of 8 done (2026-12-23): the repo is scaffolded. No tools yet.
+Phase 0 of 9 done (2026-12-23): the repo is scaffolded. No tools yet.
 
 ## Setup
 

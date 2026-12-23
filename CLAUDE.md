@@ -1,7 +1,7 @@
 # Mega Man X2 decompilation
 
 ## Goal
-Turn Mega Man X2 (USA) (sha1 637079014421563283cded6aeaa0604597b2e33c) into a byte-matching, named, documented asar disassembly.
+Turn Mega Man X2 (USA) (sha1 637079014421563283cded6aeaa0604597b2e33c) into a byte-matching, named, documented asar disassembly, then a behavioural C port.
 
 The plan is `docs/ROADMAP.md`. Read it before starting a phase.
 
