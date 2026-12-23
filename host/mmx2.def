@@ -1,0 +1,6 @@
+EXPORTS
+    cx4_new
+    cx4_free
+    cx4_read
+    cx4_write
+    cx4_run
