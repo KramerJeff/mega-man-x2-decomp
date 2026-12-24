@@ -26,6 +26,8 @@ The game rewritten in portable C11 under `port/`. Each routine is proved by runn
 4. These must match: all work RAM, video RAM, colours, sprites, the Cx4's memory, the DMA channels, the sound ports, the video and colour addresses and the direct page. So must every register and flag that some caller reads.
 5. The console is loaded back and the game goes on, so a check never changes the game.
 
+Two things are held still during a check: HDMA is off, and a Cx4 program that was already running is finished first. C code always finds the Cx4 done, because the port has no clock to wait for.
+
 Three things are not compared:
 
 - `$0000-$001F`. It is scratch. What one routine leaves there for the next is checked when the caller is in C.
@@ -34,9 +36,13 @@ Three things are not compared:
 
 ## Random states
 
-Movies do not reach every branch. After each check the RAM bytes the routine has just read are changed at random, up to 60 times a movie, and both versions run again. A routine no movie reaches is started in a state borrowed from another. If the original then runs outside the known code, the state is not possible and does not count.
+Movies do not reach every branch. After each check the RAM bytes the routine has just read are changed at random, up to 60 times a movie, and both versions run again. A routine no movie reaches is started in a state borrowed from another. If the original then runs outside the known code, the state is not possible and does not count. The same goes for a jump table that leads somewhere its table does not point, an index past the end of a table, and an object pointer that leads out of work RAM.
 
 `not reached` lists instructions that no run got to. The C for them was read, not proved.
+
+## Routines that wait
+
+A menu or a scene hands control to the other tasks with `task_yield` or `task_wait` and goes on a frame later. For these the original runs first, with the other tasks and the interrupts in between. The console is saved before and after each wait. The C routine must then reach the same wait with the same memory, and goes on from the state after it. `task_end` never comes back. A task that loops for ever is checked for its first 24 waits.
 
 ## Rules
 

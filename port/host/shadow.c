@@ -1,3 +1,4 @@
+#include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,20 @@
 #define STACK_BYTES 0x80u
 #define FIRST_CHECKS 12u
 #define MESSAGE_BYTES 900u
+#define MAX_WAITS 24u
+#define TRY_WAITS 6u
+#define WAIT_OP_LIMIT 12000000u
+#define TRY_WAIT_OP_LIMIT 1000000u
+#define JUMP_SITE 2u
+#define KNOWN_CODE 1u
+#define READS_ROM 4u
+#define LABEL 8u
+#define TABLE_SLACK 3u
+#define CHIP_START 0x6000u
+#define LOW_RAM_END 0x2000u
+#define CHIP_ROUNDS 64u
+#define CHIP_CLOCKS 4096u
+#define LOW_BANK 0x06u
 #define RTS 0x60u
 #define RTL 0x6Bu
 #define PLACES_SHOWN 8u
@@ -57,8 +72,18 @@ typedef struct {
 } Tally;
 
 typedef struct {
+    uint32_t number;
+    uint8_t argument;
+    Outcome before;
+    uint8_t *after;
+} Wait;
+
+typedef struct {
     Console *console;
     uint16_t *listed;
+    uint64_t *jumps;
+    size_t jump_count;
+    uint16_t *switches;
     uint8_t *covered;
     Tally *tallies;
     uint8_t *state;
@@ -76,8 +101,21 @@ typedef struct {
     uint8_t *code;
     uint32_t reads[MAX_READS];
     uint32_t read_count;
+    Wait *waits;
+    uint32_t wait_count;
+    uint32_t waits_done;
+    uint32_t entry_sp;
+    bool cut_short;
+    bool ended;
+    const char *trouble;
+    jmp_buf stop;
     bool trying;
     bool lost;
+    bool can_wait;
+    bool came_back;
+    volatile bool in_c;
+    volatile uint32_t runs;
+    bool nmi;
     bool left;
 } Shadow;
 
@@ -91,47 +129,13 @@ static uint8_t read_watched(void *mem, uint32_t address) {
     return snes_cpuRead(mem, address);
 }
 
-static void quiet_interrupts(Snes *snes) {
-    snes->nmiEnabled = false;
-    snes->hIrqEnabled = false;
-    snes->vIrqEnabled = false;
-    snes->cpu->nmiWanted = false;
-    snes->cpu->irqWanted = false;
-    snes->cpu->intWanted = false;
-}
 
 static bool is_known_code(const Shadow *shadow, uint32_t at, uint32_t place) {
     if (place < ROM_BYTES) {
-        return shadow->code[place] != 0u;
+        return (shadow->code[place] & KNOWN_CODE) != 0u;
     }
     uint32_t low = at & 0xFFFFu;
     return low >= RAM_CODE && low < RAM_CODE_END;
-}
-
-static bool run_until_return(Shadow *shadow, uint16_t sp, bool cover) {
-    Snes *snes = shadow->console->snes;
-    Cpu *cpu = snes->cpu;
-    uint32_t limit = shadow->trying ? TRY_OP_LIMIT : OP_LIMIT;
-    for (uint32_t count = 0u; count < limit; count++) {
-        uint32_t at = ((uint32_t)cpu->k << 16) | cpu->pc;
-        uint32_t place = place_of(at);
-        if (shadow->trying && !is_known_code(shadow, at, place)) {
-            shadow->left = true;
-            return false;
-        }
-        uint8_t op = place < ROM_BYTES ? ((Board *)snes->cart)->cart.rom[place] : snes->ram[at & 0x1FFFFu];
-        if (cover && place < ROM_BYTES) {
-            shadow->covered[place] = 1u;
-        }
-        cpu_runOpcode(cpu);
-        snes->nmiEnabled = false;
-        cpu->nmiWanted = false;
-        cpu->intWanted = false;
-        if ((op == RTS || op == RTL) && cpu->sp > sp) {
-            return true;
-        }
-    }
-    return false;
 }
 
 static void keep(const Shadow *shadow, Outcome *out) {
@@ -168,14 +172,209 @@ static void say(Tally *tally, const char *format, ...) {
     va_end(values);
 }
 
-static uint32_t compare_ram(const Shadow *shadow, uint16_t sp, bool tell, Tally *tally) {
+static void finish_chip(Snes *snes) {
+    Cx4 *chip = &((Board *)snes->cart)->chip;
+    for (uint32_t i = 0u; i < CHIP_ROUNDS && (chip->running || chip->dma_clocks != 0u || chip->clocks < 0); i++) {
+        cx4_run(chip, CHIP_CLOCKS);
+    }
+    chip->clocks = chip->running ? chip->clocks : 0;
+}
+
+static void quiet(Snes *snes) {
+    finish_chip(snes);
+    for (uint32_t i = 0u; i < 8u; i++) {
+        snes->dma->channel[i].hdmaActive = false;
+    }
+    snes->nmiEnabled = false;
+    snes->hIrqEnabled = false;
+    snes->vIrqEnabled = false;
+    snes->cpu->nmiWanted = false;
+    snes->cpu->irqWanted = false;
+    snes->cpu->intWanted = false;
+}
+
+static void settle(Snes *snes) {
+    for (int i = 0; i < 4; i++) {
+        snes_cpuIdle(snes, false);
+    }
+    finish_chip(snes);
+}
+
+static void note_nmi(Shadow *shadow) {
+    Snes *snes = shadow->console->snes;
+    if (snes->nmiEnabled) {
+        shadow->nmi = true;
+        snes->nmiEnabled = false;
+    }
+}
+
+static int compare_jumps(const void *left, const void *right) {
+    uint64_t a = *(const uint64_t *)left;
+    uint64_t b = *(const uint64_t *)right;
+    return (a > b) - (a < b);
+}
+
+static bool is_possible_jump(const Shadow *shadow, uint32_t from, uint32_t to) {
+    uint64_t jump = ((uint64_t)from << 32) | to;
+    return bsearch(&jump, shadow->jumps, shadow->jump_count, sizeof(*shadow->jumps), compare_jumps) != NULL;
+}
+
+static bool uses_index(uint8_t op, bool *y) {
+    uint8_t low = op & 0x1Fu;
+    *y = low == 0x19u || op == 0xBEu;
+    return low == 0x19u || low == 0x1Du || low == 0x1Eu || op == 0xBCu;
+}
+
+static bool writes_memory(uint8_t op) {
+    uint8_t row = op & 0xE0u;
+    uint8_t low = op & 0x1Fu;
+    return row == 0x80u || (low == 0x1Eu && row != 0xA0u);
+}
+
+static bool is_past_table(const Shadow *shadow, uint32_t base, uint32_t address) {
+    if (address < base) {
+        return true;
+    }
+    for (uint32_t at = base + TABLE_SLACK; at <= address; at++) {
+        if (at >= ROM_BYTES || (shadow->code[at] & (KNOWN_CODE | LABEL)) != 0u) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool follows_wild_index(const Shadow *shadow, const Cpu *cpu, uint32_t place) {
+    const uint8_t *rom = ((const Board *)shadow->console->snes->cart)->cart.rom;
+    uint8_t op = rom[place];
+    uint32_t base = rom[place + 1u] | ((uint32_t)rom[place + 2u] << 8);
+    bool y = false;
+    if ((op & 0x1Fu) == 0x1Fu) {
+        uint32_t table = place_of(base | ((uint32_t)rom[place + 3u] << 16));
+        return table < ROM_BYTES && is_past_table(shadow, table, table + cpu->x);
+    }
+    if (!uses_index(op, &y) || (cpu->db & 0x7Fu) >= 0x40u) {
+        return false;
+    }
+    uint32_t address = base + (y ? cpu->y : cpu->x);
+    if (base >= 0x8000u) {
+        uint32_t table = place_of(base | ((uint32_t)cpu->db << 16));
+        return is_past_table(shadow, table, table + address - base);
+    }
+    if (base >= LOW_RAM_END || address < LOW_RAM_END) {
+        return false;
+    }
+    return address < 0x8000u || address > 0xFFFFu || writes_memory(op) || (shadow->code[place] & READS_ROM) == 0u;
+}
+
+static bool follows_wild_direct(const Shadow *shadow, const Cpu *cpu, uint32_t place) {
+    const Snes *snes = shadow->console->snes;
+    const uint8_t *rom = ((const Board *)snes->cart)->cart.rom;
+    uint8_t op = rom[place];
+    uint8_t low = op & 0x1Fu;
+    if ((low != 0x11u && low != 0x12u) || (cpu->db & 0x7Fu) >= 0x40u) {
+        return false;
+    }
+    uint16_t at = (uint16_t)(cpu->dp + rom[place + 1u]);
+    uint32_t address = snes->ram[at] | ((uint32_t)snes->ram[(uint16_t)(at + 1u)] << 8);
+    address += low == 0x11u ? cpu->y : 0u;
+    return (address >= LOW_RAM_END && address < CHIP_START) || (address >= 0x8000u && writes_memory(op));
+}
+
+static bool follows_wild_pointer(const Shadow *shadow, const Cpu *cpu, uint32_t place) {
+    return follows_wild_index(shadow, cpu, place) || follows_wild_direct(shadow, cpu, place);
+}
+
+static const RoutineEntry *task_switch_at(const Shadow *shadow, uint32_t place) {
+    uint32_t number = place < ROM_BYTES ? shadow->switches[place] : NOT_LISTED;
+    return number == NOT_LISTED ? NULL : &registry[number];
+}
+
+static bool let_others_run(Shadow *shadow, const RoutineEntry *entry) {
+    Snes *snes = shadow->console->snes;
+    Cpu *cpu = snes->cpu;
+    uint16_t sp = (uint16_t)(cpu->sp + (entry->far_call ? 3u : 2u));
+    uint16_t back = (uint16_t)((snes->ram[(uint16_t)(cpu->sp + 1u)] | (snes->ram[(uint16_t)(cpu->sp + 2u)] << 8)) + 1u);
+    Wait *wait = &shadow->waits[shadow->wait_count];
+    wait->number = (uint32_t)(entry - registry);
+    wait->argument = (uint8_t)cpu->a;
+    keep(shadow, &wait->before);
+    uint32_t limit = shadow->trying ? TRY_WAIT_OP_LIMIT : WAIT_OP_LIMIT;
+    for (uint32_t count = 0u; count < limit; count++) {
+        cpu_runOpcode(cpu);
+        if (cpu->sp == sp && cpu->pc == back) {
+            shadow->wait_count++;
+            console_save(shadow->console, wait->after);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool run_until_return(Shadow *shadow, uint16_t sp, bool cover) {
+    Snes *snes = shadow->console->snes;
+    Cpu *cpu = snes->cpu;
+    uint32_t limit = shadow->trying ? TRY_OP_LIMIT : OP_LIMIT;
+    for (uint32_t count = 0u; count < limit; count++) {
+        uint32_t at = ((uint32_t)cpu->k << 16) | cpu->pc;
+        uint32_t place = place_of(at);
+        if (shadow->trying && !is_known_code(shadow, at, place)) {
+            shadow->left = true;
+            return false;
+        }
+        const RoutineEntry *change = cover ? task_switch_at(shadow, place) : NULL;
+        if (change != NULL) {
+            settle(snes);
+            if (change->task == TASK_ENDS) {
+                shadow->ended = true;
+                return true;
+            }
+            if (shadow->wait_count == (shadow->trying ? TRY_WAITS : MAX_WAITS)) {
+                shadow->cut_short = true;
+                return true;
+            }
+            snes->nmiEnabled = shadow->nmi;
+            if (!let_others_run(shadow, change)) {
+                return false;
+            }
+            shadow->nmi = snes->nmiEnabled;
+            quiet(snes);
+            count = 0u;
+            if (cpu->sp > sp) {
+                return true;
+            }
+            continue;
+        }
+        uint8_t op = place < ROM_BYTES ? ((Board *)snes->cart)->cart.rom[place] : snes->ram[at & 0x1FFFFu];
+        if (cover && place < ROM_BYTES) {
+            shadow->covered[place] = 1u;
+        }
+        if (shadow->trying && place < ROM_BYTES - 3u && follows_wild_pointer(shadow, cpu, place)) {
+            shadow->left = true;
+            return false;
+        }
+        cpu_runOpcode(cpu);
+        if (shadow->trying && place < ROM_BYTES && (shadow->code[place] & JUMP_SITE) != 0u && !is_possible_jump(shadow, at, ((uint32_t)cpu->k << 16) | cpu->pc)) {
+            shadow->left = true;
+            return false;
+        }
+        note_nmi(shadow);
+        cpu->nmiWanted = false;
+        cpu->intWanted = false;
+        if ((op == RTS || op == RTL) && cpu->sp > sp) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static uint32_t compare_ram(const Outcome *want, const Outcome *got, uint16_t sp, bool tell, Tally *tally) {
     uint32_t found = 0u;
     for (uint32_t at = SCRATCH_BYTES; at < RAM_BYTES; at++) {
-        if (shadow->want->ram[at] == shadow->got->ram[at] || (at <= sp && at + STACK_BYTES > sp)) {
+        if (want->ram[at] == got->ram[at] || (at <= sp && at + STACK_BYTES > sp)) {
             continue;
         }
         if (tell && found < PLACES_SHOWN) {
-            say(tally, " %06X is %02X not %02X;", 0x7E0000u + at, shadow->got->ram[at], shadow->want->ram[at]);
+            say(tally, " %06X is %02X not %02X;", 0x7E0000u + at, got->ram[at], want->ram[at]);
         }
         found++;
     }
@@ -205,10 +404,9 @@ static uint32_t compare_register(bool wanted, uint32_t want, uint32_t got, const
     return 1u;
 }
 
-static uint32_t compare(const Shadow *shadow, uint8_t outputs, uint16_t sp, bool tell, Tally *tally) {
-    const Outcome *want = shadow->want;
+static uint32_t compare(const Shadow *shadow, const Outcome *want, uint8_t outputs, uint16_t sp, bool tell, Tally *tally) {
     const Outcome *got = shadow->got;
-    uint32_t found = compare_ram(shadow, sp, tell, tally);
+    uint32_t found = compare_ram(want, shadow->got, sp, tell, tally);
     found += compare_words(want->vram, got->vram, 0x8000u, "video", tell, tally);
     found += compare_words(want->cgram, got->cgram, 0x100u, "colour", tell, tally);
     found += compare_words(want->oam, got->oam, 0x100u, "sprite", tell, tally);
@@ -237,11 +435,21 @@ static uint32_t compare(const Shadow *shadow, uint8_t outputs, uint16_t sp, bool
     return found + compare_register((outputs & OUT_OVERFLOW) != 0u, want->v, got->v, "overflow", tell, tally);
 }
 
+static bool is_chip(uint32_t address) {
+    return (address & 0x400000u) == 0u && (address & 0xE000u) == 0x6000u;
+}
+
 static uint8_t machine_read(Game *g, uint32_t address) {
+    if (is_chip(address)) {
+        finish_chip(((Shadow *)g->host)->console->snes);
+    }
     return snes_cpuRead(((Shadow *)g->host)->console->snes, address);
 }
 
 static void machine_write(Game *g, uint32_t address, uint8_t value) {
+    if (is_chip(address)) {
+        finish_chip(((Shadow *)g->host)->console->snes);
+    }
     snes_cpuWrite(((Shadow *)g->host)->console->snes, address, value);
 }
 
@@ -253,6 +461,44 @@ static void push(Cpu *cpu, uint8_t *ram, uint8_t value) {
     ram[cpu->sp--] = value;
 }
 
+static bool number_needs_argument(uint32_t number) {
+    return (registry[number].takes_a);
+}
+
+static void give_up(Shadow *shadow, const char *trouble) {
+    shadow->trouble = trouble;
+    longjmp(shadow->stop, 1);
+}
+
+static void switch_task(Game *g, Shadow *shadow, uint32_t number) {
+    Snes *snes = shadow->console->snes;
+    const Cpu *cpu = snes->cpu;
+    settle(snes);
+    if (registry[number].task == TASK_ENDS || shadow->waits_done == shadow->wait_count) {
+        longjmp(shadow->stop, 1);
+    }
+    const Wait *wait = &shadow->waits[shadow->waits_done];
+    Tally unused = {0};
+    keep(shadow, shadow->got);
+    shadow->got->dp = wait->before.dp;
+    if (wait->number != number) {
+        give_up(shadow, "it waits in another way");
+    }
+    if (number_needs_argument(number) && wait->argument != (uint8_t)g->a) {
+        give_up(shadow, "it waits for another time");
+    }
+    if (compare(shadow, &wait->before, 0u, (uint16_t)shadow->entry_sp, false, &unused) != 0u) {
+        shadow->trouble = "";
+        longjmp(shadow->stop, 1);
+    }
+    shadow->waits_done++;
+    console_load(shadow->console, wait->after, shadow->state_bytes);
+    quiet(snes);
+    g->a = cpu->a;
+    g->dp = cpu->dp;
+    g->db = cpu->db;
+}
+
 static void machine_call(Game *g, uint32_t number) {
     Shadow *shadow = g->host;
     const RoutineEntry *entry = &registry[number];
@@ -261,6 +507,13 @@ static void machine_call(Game *g, uint32_t number) {
     uint16_t sp = cpu->sp;
     if (shadow->lost) {
         return;
+    }
+    if (entry->task == TASK_WAITS || entry->task == TASK_ENDS) {
+        switch_task(g, shadow, number);
+        return;
+    }
+    if (entry->task == TASK_MAY_WAIT && shadow->can_wait) {
+        give_up(shadow, "it calls a routine that waits and is not in C");
     }
     if (entry->far_call) {
         push(cpu, snes->ram, cpu->k);
@@ -271,9 +524,9 @@ static void machine_call(Game *g, uint32_t number) {
     cpu->pc = (uint16_t)entry->address;
     cpu->a = g->a;
     cpu->mf = entry->m != 0u;
-    cpu->xf = entry->x != 0u;
-    cpu->x = entry->x ? (uint16_t)(g->x & 0xFFu) : g->x;
-    cpu->y = entry->x ? (uint16_t)(g->y & 0xFFu) : g->y;
+    cpu->xf = entry->x != 0u && !(entry->wide_index && (g->x > 0xFFu || g->y > 0xFFu));
+    cpu->x = cpu->xf ? (uint16_t)(g->x & 0xFFu) : g->x;
+    cpu->y = cpu->xf ? (uint16_t)(g->y & 0xFFu) : g->y;
     cpu->dp = g->dp;
     cpu->db = entry->db >= 0 ? (uint8_t)entry->db : g->db;
     cpu->c = g->c;
@@ -298,12 +551,6 @@ static void machine_call(Game *g, uint32_t number) {
 
 static const Machine machine = {machine_read, machine_write, machine_call, machine_pass_time};
 
-static void settle(Snes *snes) {
-    for (int i = 0; i < 4; i++) {
-        snes_cpuIdle(snes, false);
-    }
-}
-
 static void run_in_c(Shadow *shadow, const RoutineEntry *entry) {
     Snes *snes = shadow->console->snes;
     const Cpu *cpu = snes->cpu;
@@ -312,8 +559,14 @@ static void run_in_c(Shadow *shadow, const RoutineEntry *entry) {
         .a = cpu->a, .x = cpu->x, .y = cpu->y, .dp = cpu->dp, .db = cpu->db,
         .c = cpu->c, .z = cpu->z, .n = cpu->n, .v = cpu->v,
     };
-    entry->run(&game);
-    settle(snes);
+    shadow->runs++;
+    shadow->in_c = true;
+    if (setjmp(shadow->stop) == 0) {
+        entry->run(&game);
+        shadow->came_back = true;
+        settle(snes);
+    }
+    shadow->in_c = false;
     keep(shadow, shadow->got);
     shadow->got->a = game.a;
     shadow->got->x = game.x;
@@ -325,10 +578,18 @@ static void run_in_c(Shadow *shadow, const RoutineEntry *entry) {
     shadow->got->v = game.v;
 }
 
+static bool is_same(const Shadow *shadow, const Outcome *want, uint8_t outputs, uint16_t sp) {
+    Tally unused = {0};
+    bool same_end = shadow->came_back == !(shadow->cut_short || shadow->ended);
+    return !shadow->lost && !shadow->trouble && same_end && shadow->waits_done == shadow->wait_count && compare(shadow, want, outputs, sp, false, &unused) == 0u;
+}
+
 static void judge(Shadow *shadow, uint32_t number, uint16_t sp) {
     Tally *tally = &shadow->tallies[number];
-    uint8_t outputs = registry[number].outputs;
-    if (compare(shadow, outputs, sp, false, tally) == 0u && !shadow->lost) {
+    bool stopped = shadow->cut_short || shadow->ended;
+    uint8_t outputs = stopped ? 0u : registry[number].outputs;
+    const Outcome *want = shadow->want;
+    if (is_same(shadow, want, outputs, sp)) {
         tally->same++;
         return;
     }
@@ -337,7 +598,18 @@ static void judge(Shadow *shadow, uint32_t number, uint16_t sp) {
         if (shadow->lost) {
             say(tally, " a ROM routine it calls did not return;");
         }
-        compare(shadow, outputs, sp, true, tally);
+        if (shadow->waits_done < shadow->wait_count) {
+            want = &shadow->waits[shadow->waits_done].before;
+            outputs = 0u;
+            say(tally, " at wait %u:", shadow->waits_done + 1u);
+        }
+        if (shadow->trouble) {
+            say(tally, " %s;", shadow->trouble);
+        }
+        if (shadow->came_back && (stopped || shadow->waits_done != shadow->wait_count)) {
+            say(tally, " it came back; waited %u times not %u;", shadow->waits_done, shadow->wait_count);
+        }
+        compare(shadow, want, outputs, sp, true, tally);
     }
     tally->different++;
 }
@@ -349,8 +621,17 @@ static void run_both(Shadow *shadow, uint32_t number) {
     uint16_t sp = snes->cpu->sp;
     shadow->current = number;
     shadow->left = false;
+    shadow->wait_count = 0u;
+    shadow->waits_done = 0u;
+    shadow->cut_short = false;
+    shadow->ended = false;
+    shadow->came_back = false;
+    shadow->trouble = NULL;
+    shadow->entry_sp = sp;
+    shadow->can_wait = registry[number].task == TASK_MAY_WAIT;
+    shadow->nmi = snes->nmiEnabled;
     console_save(console, shadow->state);
-    quiet_interrupts(snes);
+    quiet(snes);
     shadow->read_count = 0u;
     watching = shadow;
     snes->cpu->read = read_watched;
@@ -361,7 +642,7 @@ static void run_both(Shadow *shadow, uint32_t number) {
         keep(shadow, shadow->want);
         keep_registers(snes->cpu, shadow->want);
         console_load(console, shadow->state, shadow->state_bytes);
-        quiet_interrupts(snes);
+        quiet(snes);
         shadow->lost = false;
         run_in_c(shadow, &registry[number]);
         judge(shadow, number, sp);
@@ -415,7 +696,8 @@ static void change_state(Shadow *shadow) {
     }
     for (uint32_t times = roll(shadow, 4u) + 1u; times > 0u && shadow->read_count > 0u; times--) {
         uint32_t at = shadow->reads[roll(shadow, shadow->read_count)];
-        if (at + STACK_BYTES < cpu->sp || at > cpu->sp + STACK_ABOVE) {
+        bool is_code = at >= RAM_CODE && at < RAM_CODE_END;
+        if (!is_code && (at + STACK_BYTES < cpu->sp || at > cpu->sp + STACK_ABOVE)) {
             snes->ram[at] = new_value(shadow, snes->ram[at]);
         }
     }
@@ -497,6 +779,8 @@ static void borrow_state(Shadow *shadow) {
     }
     if (entry->db >= 0) {
         cpu->db = (uint8_t)entry->db;
+    } else if ((cpu->db & 0x7Fu) >= 0x40u) {
+        cpu->db = LOW_BANK;
     }
     if (entry->page >= 0) {
         cpu->dp = (uint16_t)entry->page;
@@ -547,6 +831,8 @@ Shadow *shadow_new(const uint8_t *rom, uint32_t rom_size, uint32_t limit) {
     Shadow *shadow = calloc(1u, sizeof(*shadow));
     shadow->console = console_new(rom, rom_size);
     shadow->listed = malloc(ROM_BYTES * sizeof(*shadow->listed));
+    shadow->switches = malloc(ROM_BYTES * sizeof(*shadow->switches));
+    shadow->waits = calloc(MAX_WAITS, sizeof(*shadow->waits));
     shadow->covered = calloc(ROM_BYTES, 1u);
     shadow->tallies = calloc(registry_count + 1u, sizeof(*shadow->tallies));
     shadow->want = malloc(sizeof(*shadow->want));
@@ -556,7 +842,11 @@ Shadow *shadow_new(const uint8_t *rom, uint32_t rom_size, uint32_t limit) {
     shadow->random = 0x2545F491u;
     shadow->current = NOBODY;
     memset(shadow->listed, 0xFF, ROM_BYTES * sizeof(*shadow->listed));
+    memset(shadow->switches, 0xFF, ROM_BYTES * sizeof(*shadow->switches));
     for (uint32_t i = 0u; i < registry_count; i++) {
+        if (registry[i].task == TASK_WAITS || registry[i].task == TASK_ENDS) {
+            shadow->switches[place_of(registry[i].address)] = (uint16_t)i;
+        }
         if (registry[i].run) {
             shadow->listed[place_of(registry[i].address)] = (uint16_t)i;
         }
@@ -565,12 +855,21 @@ Shadow *shadow_new(const uint8_t *rom, uint32_t rom_size, uint32_t limit) {
     shadow->state_bytes = console_save(shadow->console, NULL);
     shadow->state = malloc(shadow->state_bytes);
     shadow->base = malloc(shadow->state_bytes);
+    for (uint32_t i = 0u; i < MAX_WAITS; i++) {
+        shadow->waits[i].after = malloc(shadow->state_bytes);
+    }
     draw_lines = false;
     return shadow;
 }
 
 void shadow_free(Shadow *shadow) {
     console_free(shadow->console);
+    for (uint32_t i = 0u; i < MAX_WAITS; i++) {
+        free(shadow->waits[i].after);
+    }
+    free(shadow->waits);
+    free(shadow->switches);
+    free(shadow->jumps);
     free(shadow->listed);
     free(shadow->covered);
     free(shadow->code);
@@ -595,7 +894,7 @@ const uint8_t *shadow_covered(Shadow *shadow) {
     return shadow->covered;
 }
 
-void shadow_try(Shadow *shadow, uint32_t tries, uint32_t seed, const uint8_t *code) {
+void shadow_try(Shadow *shadow, uint32_t tries, uint32_t seed, const uint8_t *code, const uint64_t *jumps, uint32_t jump_count) {
     shadow->tries = tries;
     for (uint32_t i = 0u; i < registry_count; i++) {
         if (registry[i].run && shadow->listed[place_of(registry[i].address)] == i) {
@@ -604,10 +903,18 @@ void shadow_try(Shadow *shadow, uint32_t tries, uint32_t seed, const uint8_t *co
     }
     shadow->random = seed | 1u;
     memcpy(shadow->code, code, ROM_BYTES);
+    shadow->jump_count = 0u;
+    free(shadow->jumps);
+    shadow->jumps = malloc((jump_count + 1u) * sizeof(*shadow->jumps));
+    if (shadow->jumps) {
+        memcpy(shadow->jumps, jumps, jump_count * sizeof(*shadow->jumps));
+        shadow->jump_count = jump_count;
+    }
 }
 
-uint32_t shadow_current(const Shadow *shadow) {
-    return shadow->current;
+uint32_t shadow_current(const Shadow *shadow, uint32_t *run) {
+    *run = shadow->runs;
+    return shadow->in_c ? shadow->current : NOBODY;
 }
 
 void shadow_frame(Shadow *shadow, uint32_t buttons) {

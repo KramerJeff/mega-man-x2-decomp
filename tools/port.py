@@ -15,6 +15,9 @@ PORT = ROOT / "port"
 DEFINITION = re.compile(r"^ROUTINE(?:_RETURNS)?\((\w+)(?:,\s*([A-Z0-9_ |]+))?\)\s*\{?\s*(?!;)", re.M)
 MESSAGE_BYTES = 900
 HANG_SECONDS = 15
+JUMP_SITE = 2
+READS_ROM = 4
+LABEL = 8
 ROM_BYTES = 0x180000
 FAR_RETURNS = {"RTL"}
 NEAR_RETURNS = {"RTS"}
@@ -30,6 +33,9 @@ class Routine:
     returns: str
     outputs: frozenset = frozenset()
     page: int | None = None
+    task: str = "none"
+    takes_a: bool = False
+    wide_index: bool = False
 
 
 @dataclass
@@ -103,7 +109,7 @@ def generate(folder, routines, names, ported):
         db = -1 if r.db is None else r.db
         outputs = " | ".join(sorted(r.outputs | {ported.get(r.name, "0")} - {"0"})) or "0"
         run_it = r.name if r.name in ported else "0"
-        rows.append(f"{{0x{r.address:06X}u, {int(r.m)}u, {int(r.x)}u, {db}, {int(r.returns == 'rtl')}u, {outputs}, {-1 if r.page is None else r.page}, {run_it}}},")
+        rows.append(f"{{0x{r.address:06X}u, {int(r.m)}u, {int(r.x)}u, {db}, {int(r.returns == 'rtl')}u, {outputs}, {-1 if r.page is None else r.page}, TASK_{r.task.upper()}, {int(r.takes_a)}u, {int(r.wide_index)}u, {run_it}}},")
     rows += ["};", f"const uint32_t registry_count = {len(routines)}u;"]
     write_if_new(folder / "stubs.c", "\n".join(stubs) + "\n")
     write_if_new(folder / "registry.c", "\n".join(rows) + "\n")
@@ -166,8 +172,8 @@ def _load(path):
     for name in ("shadow_ram", "shadow_covered"):
         getattr(lib, name).restype = ctypes.c_void_p
         getattr(lib, name).argtypes = [ctypes.c_void_p]
-    lib.shadow_try.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p]
-    lib.shadow_current.argtypes = [ctypes.c_void_p]
+    lib.shadow_try.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint64), ctypes.c_uint32]
+    lib.shadow_current.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
     lib.shadow_current.restype = ctypes.c_uint32
     lib.shadow_frame.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
     lib.shadow_tally.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.c_char_p]
@@ -185,7 +191,7 @@ class _Watchdog:
         while not self.done.wait(HANG_SECONDS):
             now = self.current()
             if now is not None and now == before:
-                os.write(2, f"{now} does not end in C; stopped\n".encode())
+                os.write(2, f"{now[0]} does not end in C; stopped\n".encode())
                 os._exit(3)
             before = now
 
@@ -196,7 +202,7 @@ class _Watchdog:
         self.done.set()
 
 
-def run_checks(library, rom, steps, only=None, limit=60, kept=None, covered=None, tries=0, seed=1, code=()):
+def run_checks(library, rom, steps, only=None, limit=60, kept=None, covered=None, tries=0, seed=1, code=(), jumps=None, reads_rom=(), labels=()):
     lib = _load(library.path)
     shadow = lib.shadow_new(rom, len(rom), limit)
     numbers = {i: r.name for i, r in enumerate(library.routines) if r.name in library.ported}
@@ -208,9 +214,22 @@ def run_checks(library, rom, steps, only=None, limit=60, kept=None, covered=None
         known = bytearray(ROM_BYTES)
         for addr in code:
             known[snes_to_pc(addr)] = 1
-        lib.shadow_try(shadow, tries, seed, bytes(known))
+        pairs = sorted({at << 32 | dest for at, targets in (jumps or {}).items() for dest in targets})
+        for at in jumps or {}:
+            known[snes_to_pc(at)] |= JUMP_SITE
+        for at in reads_rom:
+            known[snes_to_pc(at)] |= READS_ROM
+        for at in labels:
+            known[snes_to_pc(at)] |= LABEL
+        lib.shadow_try(shadow, tries, seed, bytes(known), (ctypes.c_uint64 * len(pairs))(*pairs), len(pairs))
     ram = (ctypes.c_uint8 * 0x20000).from_address(lib.shadow_ram(shadow))
-    with _Watchdog(lambda: numbers.get(lib.shadow_current(shadow))):
+
+    def current():
+        run = ctypes.c_uint32()
+        name = numbers.get(lib.shadow_current(shadow, run))
+        return None if name is None else (name, run.value)
+
+    with _Watchdog(current):
         for buttons, pokes in steps:
             for address, value in pokes:
                 ram[address] = value

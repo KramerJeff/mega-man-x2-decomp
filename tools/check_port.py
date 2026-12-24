@@ -51,10 +51,10 @@ def report(project, results, covered, every=False):
 
 
 def _play(job):
-    path, routines, ported, movie, only, limit, tries, seed, code = job
+    path, routines, ported, movie, only, limit, tries, seed, code, jumps, reads_rom, labels = job
     covered = []
     steps = ((step.buttons, step.pokes) for step in load_movie(MOVIES / f"{movie}.txt").steps)
-    results = run_checks(Library(path, routines, ported), load_rom(rom_path()), steps, only, limit, covered=covered, tries=tries, seed=seed, code=code)
+    results = run_checks(Library(path, routines, ported), load_rom(rom_path()), steps, only, limit, covered=covered, tries=tries, seed=seed, code=code, jumps=jumps, reads_rom=reads_rom, labels=labels)
     return results, covered[0]
 
 
@@ -76,7 +76,7 @@ def main(argv=None):
     only = set(options.only or library.ported)
     addresses = {r.address for r in project.routines if r.name in only}
     movies = options.movies or choose_movies(project.hits, addresses, options.most, {name: len(load_movie(MOVIES / f"{name}.txt").steps) for name in project.hits})
-    jobs = [(library.path, library.routines, library.ported, movie, only, options.limit, options.tries, 7 * i + 1, project.code) for i, movie in enumerate(movies)]
+    jobs = [(library.path, library.routines, library.ported, movie, only, options.limit, options.tries, 7 * i + 1, project.code, project.jumps, project.reads_rom, project.table_ends) for i, movie in enumerate(movies)]
     covered = bytearray(0x180000)
     parts = []
     with ProcessPoolExecutor(options.jobs) as pool:

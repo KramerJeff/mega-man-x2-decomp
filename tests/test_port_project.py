@@ -44,6 +44,60 @@ def test_the_project_knows_every_routine():
     assert by_name["set_anim"].returns == "rtl"
     assert by_name["player_walk"].page == 0x09D8
     assert by_name["set_anim"].page is None
+    assert by_name["task_wait"].task == "waits" and by_name["task_wait"].takes_a
+    assert by_name["task_end"].task == "ends"
+    assert by_name["task_fade_in"].task == "may_wait"
+    assert set().union(*map(set, project.bodies.values())) == project.code
+    assert by_name["fade_in"].task == "may_wait"
+    assert by_name["set_anim"].task == "none"
+    assert {"drop_health", "take_hit", "play_loop"} <= set(by_name)
+    assert project.names["TASK_WAIT_LAYER_3"] == 0x009371
+    assert by_name["load_palette_set"].wide_index
+    assert 0x008876 in project.reads_rom
     assert project.names["WRAM_GAME_MODE"] == 0x38
     assert project.names["SINE_TABLE"] == 0x06F324
     assert project.files["set_anim"].startswith("objects/")
+
+
+def test_routines_that_call_a_waiting_one_may_wait():
+    from tests.helpers import make_rom
+    from tools.hints import Hints
+    from tools.port_project import may_wait
+    from tools.trace import Entry, trace
+
+    chunks = {0x8000: "20 10 80 60", 0x8010: "4C 20 80", 0x8020: "20 30 80 60", 0x8030: "60", 0x8040: "20 30 80 20 30 80 60"}
+    rom = make_rom({a: bytes.fromhex(t) for a, t in chunks.items()})
+    cm = trace(rom, [Entry(0x8000, True, True), Entry(0x8040, True, True)], Hints())
+    assert may_wait(cm, set(chunks), {0x8020}) == {0x8000, 0x8010}
+
+
+def test_code_that_nothing_calls_or_enters_is_a_routine():
+    from tests.helpers import make_rom
+    from tools.hints import Hints
+    from tools.port_project import never_entered
+    from tools.trace import Entry, trace
+
+    rom = make_rom({0x8000: bytes.fromhex("20 10 80 60"), 0x8010: bytes.fromhex("60"), 0x8020: bytes.fromhex("80 FE")})
+    cm = trace(rom, [Entry(0x8000, True, True), Entry(0x8018, True, True)], Hints())
+    assert 0x8000 in never_entered(cm)
+    assert 0x8010 not in never_entered(cm)
+
+
+def test_a_label_inside_a_table_that_was_read_across_is_no_end():
+    from tools.port_project import table_ends
+
+    reads = {(0x8100, 16, 0x8000), (0x8200, 16, 0x8010)}
+    bases = {0x8000: 0x8100, 0x8010: 0x0000}
+    assert table_ends({0x8100, 0x8108, 0x8110, 0x8204}, reads, bases) == {0x8100, 0x8110, 0x8204}
+
+
+def test_the_neighbours_of_an_instruction_that_reads_rom_read_it_too():
+    from tests.helpers import make_rom
+    from tools.hints import Hints
+    from tools.port_project import rom_readers
+    from tools.trace import Entry, trace
+
+    rom = make_rom({0x8000: bytes.fromhex("BD 00 00 BD 01 00 B9 00 00 60"), 0x8020: bytes.fromhex("BD 00 00 60")})
+    cm = trace(rom, [Entry(0x8000, True, False), Entry(0x8020, True, False)], Hints())
+    bodies = {"one": (0x8000, 0x8003, 0x8006, 0x8009), "two": (0x8020, 0x8023)}
+    assert rom_readers(cm, bodies, {0x8000}) == {0x8000, 0x8003}

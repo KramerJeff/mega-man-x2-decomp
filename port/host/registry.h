@@ -3,6 +3,8 @@
 
 #include "machine.h"
 
+enum { TASK_NONE, TASK_WAITS, TASK_ENDS, TASK_MAY_WAIT };
+
 typedef struct {
     uint32_t address;
     uint8_t m;
@@ -11,6 +13,9 @@ typedef struct {
     uint8_t far_call;
     uint8_t outputs;
     int32_t page;
+    uint8_t task;
+    uint8_t takes_a;
+    uint8_t wide_index;
     void (*run)(Game *g);
 } RoutineEntry;
 

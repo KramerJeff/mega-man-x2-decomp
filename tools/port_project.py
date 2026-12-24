@@ -1,7 +1,7 @@
 import hashlib
 import pickle
-from bisect import bisect_right
-from dataclasses import dataclass
+from bisect import bisect_left, bisect_right
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -18,6 +18,8 @@ from tools.trace import successors, trace_project
 
 ROOT = Path(ROOT)
 CACHE = ROOT / "build" / "port" / "project.pickle"
+WAITS = {"task_yield": False, "task_yield_if_late": False, "task_wait": True, "task_wait_long": True}
+ENDS = "task_end"
 LEAKS = ROOT / "config" / "port.yaml"
 FACTS = ROOT / "build" / "facts"
 
@@ -30,6 +32,9 @@ class Project:
     bodies: dict
     files: dict
     hits: dict
+    jumps: dict = field(default_factory=dict)
+    reads_rom: set = field(default_factory=set)
+    table_ends: set = field(default_factory=set)
 
 
 def load_leaks(path):
@@ -78,14 +83,57 @@ def _body(cm, start, starts):
     return tuple(sorted(seen))
 
 
+def never_entered(cm):
+    entered = {dest for instr in cm.instrs.values() for dest, _ in successors(cm, instr)}
+    return set(cm.instrs) - entered
+
+
+def may_wait(cm, starts, waiting):
+    callers = {}
+    for start in starts:
+        for addr in _body(cm, start, starts):
+            for dest, _ in successors(cm, cm.instrs[addr]):
+                if dest in starts and dest != start:
+                    callers.setdefault(dest, set()).add(start)
+    found = set()
+    work = list(waiting)
+    while work:
+        for caller in callers.get(work.pop(), ()):
+            if caller not in found and caller not in waiting:
+                found.add(caller)
+                work.append(caller)
+    return found
+
+
 def _hits(folder, movies, starts):
     found = {}
+    reads = set()
     for path in (folder / f"{movie.stem}.log" for movie in sorted(movies.glob("*.txt"))):
         if not path.is_file():
             raise FileNotFoundError(f"{path}; run python -m tools.play movies/*.txt")
         with open(path, encoding="ascii") as file:
-            found[path.stem] = {at for at in (int(line[3:9], 16) for line in file if line.startswith("op ")) if at in starts}
+            lines = file.readlines()
+        found[path.stem] = {at for at in (int(line[3:9], 16) for line in lines if line.startswith("op ")) if at in starts}
+        for _, start, length, site in (line.split() for line in lines if line.startswith("read ")):
+            reads.add((int(start, 16), int(length), int(site, 16)))
+    return found, reads
+
+
+def rom_readers(cm, bodies, sites):
+    found = set(sites)
+    for body in bodies.values():
+        modes = {cm.instrs[at].mode for at in body if at in sites}
+        found.update(at for at in body if cm.instrs[at].mode in modes and cm.instrs[at].mode in ("absolute_x", "absolute_y"))
     return found
+
+
+def table_ends(labels, reads, bases):
+    ordered = sorted(labels)
+    inside = set()
+    for start, length, site in reads:
+        if bases.get(site, 0) & 0xFFFF >= 0x8000:
+            inside.update(ordered[bisect_right(ordered, start) : bisect_left(ordered, start + length)])
+    return labels - inside
 
 
 def _files(layout, routines):
@@ -106,20 +154,29 @@ def _read_project():
     cm = trace_project(rom, str(ROOT))
     symbols = load_symbols(str(ROOT / "symbols"))
     structs = load_project_structs(str(ROOT))
-    starts = routine_starts(cm)
+    starts = routine_starts(cm) | never_entered(cm) | {at for at in symbols.rom if at in cm.instrs}
     outputs = live_outputs(cm, starts, load_leaks(LEAKS))
     kinds = return_kinds(cm, starts)
+    named = {symbols.name_for(start): start for start in starts}
+    tasks = dict.fromkeys(may_wait(cm, starts, {named[name] for name in WAITS}), "may_wait")
+    tasks |= {named[name]: "waits" for name in WAITS} | {named[ENDS]: "ends"}
+    wide = {c.addr for c in cm.mixed_flags if c.first[1] != c.second[1]}
     routines = []
     for start in sorted(starts):
         m, x = cm.flags[start]
         page = cm.direct_page.get(start)
-        routines.append(Routine(symbols.name_for(start), start, m, x, cm.data_bank.get(start), kinds[start], frozenset(outputs[start]), page if isinstance(page, int) else None))
+        routines.append(Routine(symbols.name_for(start), start, m, x, cm.data_bank.get(start), kinds[start], frozenset(outputs[start]), page if isinstance(page, int) else None, tasks.get(start, "none"), WAITS.get(symbols.name_for(start), False), x and start in wide))
     fields = {field.name: field.offset for struct in structs.values() for field in struct.all_fields()}
     labels = {at: name for at, name in symbols.rom.items() if at not in starts}
+    labels |= {at: symbols.name_for(at) for at in never_entered(cm)}
     labels |= all_data_names(rom, cm, symbols, structs, starts - set(cm.not_routines))
+    jumps = {at: tuple(targets) for at, targets in cm.indirect_targets.items() if at in cm.instrs}
+    hits, reads = _hits(FACTS, ROOT / "movies", starts)
+    ends = table_ends(set(labels), reads, {site: cm.instrs[site].operand or 0 for _, _, site in reads if site in cm.instrs})
+    bodies = {symbols.name_for(a): _body(cm, a, starts) for a in starts}
     return Project(
-        routines, header_names(symbols.ram, fields, labels), set(cm.instrs), {symbols.name_for(a): _body(cm, a, starts) for a in starts},
-        _files(project_layout(str(ROOT), symbols), routines), _hits(FACTS, ROOT / "movies", starts),
+        routines, header_names(symbols.ram, fields, labels), set(cm.instrs), bodies,
+        _files(project_layout(str(ROOT), symbols), routines), hits, jumps, rom_readers(cm, bodies, {site for _, _, site in reads}), ends,
     )
 
 
