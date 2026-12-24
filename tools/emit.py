@@ -935,6 +935,10 @@ def _plan(rom, cm, symbols, assets, mark, structs=None, routines=None):
     return Plan(written, placed, names, pointer_sites, table_lines, data_names, data_plan, asset_at, overrides, tables, local)
 
 
+def all_data_names(rom, cm, symbols, structs, routines):
+    return _plan(rom, cm, symbols, (), None, structs, routines).data_names
+
+
 def plan_mark(rom, cm, symbols, assets, at, label="m", structs=None):
     return _plan(rom, cm, symbols, assets, (at, label), structs)
 

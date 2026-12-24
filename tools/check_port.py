@@ -1,0 +1,93 @@
+import argparse
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+
+from tools.movie import load_movie
+from tools.port import PORT, Library, build_port, run_checks, source_files
+from tools.port_project import ROOT, choose_movies, load_project, missed
+from tools.rom import fmt_addr, load_rom, rom_path
+
+BUILD = ROOT / "build" / "port"
+MOVIES = ROOT / "movies"
+
+
+def merge(parts):
+    found = {}
+    for results in parts:
+        for one in results:
+            old = found.get(one.name)
+            if old is None:
+                found[one.name] = replace(one)
+                continue
+            for name in ("hits", "same", "different", "endless", "outside", "tried"):
+                setattr(old, name, getattr(old, name) + getattr(one, name))
+            old.message = old.message or one.message
+    return found
+
+
+def report(project, results, covered, every=False):
+    lines = []
+    wrong = right = idle = reached = total = 0
+    for name in sorted(results):
+        one = results[name]
+        body = project.bodies[name]
+        left = missed(project, name, covered)
+        total += len(body)
+        reached += len(body) - len(left)
+        if one.different:
+            wrong += 1
+            lines.append(f"WRONG {name} ({one.different} of {one.same + one.different}): {one.message}")
+        elif one.same:
+            right += 1
+        else:
+            idle += 1
+            lines.append(f"NOT RUN {name} (returned from {one.endless} runs never, left the code in {one.outside})")
+        if left and one.same + one.different and (every or len(results) <= 60):
+            lines.append(f"{name}: not reached {' '.join(fmt_addr(at) for at in left[:12])}{' ...' if len(left) > 12 else ''}")
+    lines.append(f"{wrong} wrong, {right} right, {idle} not run; {reached} of {total} instructions reached")
+    return "\n".join(lines), wrong == 0 and idle == 0
+
+
+def _play(job):
+    path, routines, ported, movie, only, limit, tries, seed, code = job
+    covered = []
+    steps = ((step.buttons, step.pokes) for step in load_movie(MOVIES / f"{movie}.txt").steps)
+    results = run_checks(Library(path, routines, ported), load_rom(rom_path()), steps, only, limit, covered=covered, tries=tries, seed=seed, code=code)
+    return results, covered[0]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="check_port")
+    parser.add_argument("files", nargs="*", type=Path)
+    parser.add_argument("--only", nargs="+")
+    parser.add_argument("--movies", nargs="+")
+    parser.add_argument("--most", type=int, default=4)
+    parser.add_argument("--limit", type=int, default=60)
+    parser.add_argument("--tries", type=int, default=60)
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--unrun", action="store_true")
+    options = parser.parse_args(argv)
+    project = load_project()
+    files = source_files(options.files or PORT / "src")
+    folder = BUILD / ("all" if not options.files else "_".join(sorted(path.stem for path in files))[:80])
+    library = build_port(folder, files, project.routines, project.names)
+    only = set(options.only or library.ported)
+    addresses = {r.address for r in project.routines if r.name in only}
+    movies = options.movies or choose_movies(project.hits, addresses, options.most, {name: len(load_movie(MOVIES / f"{name}.txt").steps) for name in project.hits})
+    jobs = [(library.path, library.routines, library.ported, movie, only, options.limit, options.tries, 7 * i + 1, project.code) for i, movie in enumerate(movies)]
+    covered = bytearray(0x180000)
+    parts = []
+    with ProcessPoolExecutor(options.jobs) as pool:
+        for results, seen in pool.map(_play, jobs):
+            parts.append(results)
+            covered = bytearray((int.from_bytes(covered, "little") | int.from_bytes(seen, "little")).to_bytes(len(covered), "little"))
+    text, good = report(project, merge(parts), covered, options.unrun)
+    print(f"movies: {' '.join(movies)}")
+    print(text)
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
