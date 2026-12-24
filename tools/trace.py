@@ -519,12 +519,13 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
     cm.mixed_flags = [c for c in cm.conflicts if not flow.changes_decoding(c.addr, *(a != b for a, b in zip(c.first, c.second)))]
     cm.conflicts = [c for c in cm.conflicts if c not in cm.mixed_flags]
     used.update(("flags", a) for a in flow.pins_used)
+    objects = _object_routines(rom, cm, hints, used)
     cm.unused_hints = _unused_hints(hints, used, cm)
     cm.reset_path = _reset_path(rom, cm)
     cm.dropping_callees = find_dropping_callees(cm)
     cm.callee_db_exit = summarize_callee_db(cm, hints)
     cm.data_bank = track_data_bank(cm, hints)
-    cm.direct_page = track_direct_page(cm, hints, structs)
+    cm.direct_page = track_direct_page(cm, hints, structs, objects)
     cm.index_regs = track_index_registers(cm, hints, structs or {})
     cm.indexed_bases = {canonical(b.at): b.symbol for b in hints.indexed_bases}
     return cm
@@ -954,6 +955,21 @@ def _forced_direct_pages(hints):
     return {canonical(d.at): d.value if d.struct is None else d.struct for d in hints.direct_pages}
 
 
+def _object_routines(rom, cm, hints, used):
+    uses = {canonical(use.table): use for use in cm.tables.values()}
+    found = {}
+    for table in hints.object_tables:
+        use = uses.get(table.table)
+        if use is None:
+            continue
+        used.add(("object_table", table.table))
+        pc = snes_to_pc(table.table)
+        for i in range(use.count):
+            word = int.from_bytes(rom[pc + 2 * i:pc + 2 * i + 2], "little")
+            found[table.table & 0xFF0000 | word] = table.struct
+    return found
+
+
 def _d_bytes(d):
     if isinstance(d, int):
         return [d >> 8, d & 0xFF]
@@ -1011,9 +1027,9 @@ def _regs_meet(structs):
 class _DirectPageTracker:
     tracked = 1
 
-    def __init__(self, hints, structs=None):
+    def __init__(self, hints, structs=None, objects=None):
         self.meet = _regs_meet(structs or {})
-        self.forced = _forced_direct_pages(hints)
+        self.forced = {**(objects or {}), **_forced_direct_pages(hints)}
         self.entry = (ENTRY_D,)
         self.unknown = (None,)
 
@@ -1364,8 +1380,8 @@ def _track_regs(cm, tracker):
     return result
 
 
-def track_direct_page(cm, hints, structs=None):
-    return _track_regs(cm, _DirectPageTracker(hints, structs))
+def track_direct_page(cm, hints, structs=None, objects=None):
+    return _track_regs(cm, _DirectPageTracker(hints, structs, objects))
 
 
 def track_index_registers(cm, hints, structs):
@@ -1388,6 +1404,7 @@ def _unused_hints(hints, used, cm):
     declared |= {("stale_call", canonical(a)) for a in hints.stale_calls}
     declared |= {("flags", canonical(a)) for a in hints.flags}
     declared |= {("plp_flags", canonical(a)) for a in hints.plp_flags}
+    declared |= {("object_table", t.table) for t in hints.object_tables}
     declared |= {("ram_jump", canonical(a)) for a in hints.ram_jumps}
     declared |= {("inline_args", canonical(a)) for a in hints.inline_args}
     for block in hints.ram_code:

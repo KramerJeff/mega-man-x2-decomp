@@ -138,6 +138,12 @@ class DirectPage:
 
 
 @dataclass
+class ObjectTable:
+    table: int
+    struct: str
+
+
+@dataclass
 class IndexRegister:
     at: int
     reg: str
@@ -197,6 +203,7 @@ class Hints:
     logged_pointers: LoggedPointers = field(default_factory=LoggedPointers)
     cx4_programs: list = field(default_factory=list)
     sound: list = field(default_factory=list)
+    object_tables: list = field(default_factory=list)
 
 
 def parse_addr(value):
@@ -235,6 +242,7 @@ ITEM_KEYS = {
     "ram_code": ("source", "run", "size"),
     "cx4_programs": ("at", "words", "entries"),
     "sound": ("table",),
+    "object_tables": ("table", "struct"),
 }
 OPTIONAL_KEYS = {
     "sound": ("driver", *KINDS),
@@ -364,6 +372,12 @@ def _pointer_table(where, item):
     )
 
 
+def _struct_name(where, item):
+    if not isinstance(item["struct"], str) or not SNAKE_CASE.match(item["struct"]):
+        raise ValueError(f"{where}: struct {item['struct']!r} must be a snake_case struct name")
+    return item["struct"]
+
+
 def _direct_page(where, d):
     given = [key for key in ("value", "struct") if key in d]
     if len(given) != 1:
@@ -371,18 +385,14 @@ def _direct_page(where, d):
     at = _addr(where, "at", d["at"])
     if "value" in d:
         return DirectPage(at, _bounded(where, "value", d["value"], 0xFFFF), None)
-    if not isinstance(d["struct"], str) or not SNAKE_CASE.match(d["struct"]):
-        raise ValueError(f"{where}: struct {d['struct']!r} must be a snake_case struct name")
-    return DirectPage(at, None, d["struct"])
+    return DirectPage(at, None, _struct_name(where, d))
 
 
 def _index_register(where, item):
     at = _addr(where, "at", item["at"])
     if item["reg"] not in ("x", "y"):
         raise ValueError(f"{where}: reg {item['reg']!r} must be x or y")
-    if not isinstance(item["struct"], str) or not SNAKE_CASE.match(item["struct"]):
-        raise ValueError(f"{where}: struct {item['struct']!r} must be a snake_case struct name")
-    return IndexRegister(at, item["reg"], item["struct"])
+    return IndexRegister(at, item["reg"], _struct_name(where, item))
 
 
 def _indexed_base(where, item):
@@ -699,6 +709,9 @@ def load_hints(path):
     cx4_programs = [_cx4_program(where, item) for where, item in _items(raw, "cx4_programs")]
     if len(cx4_programs) > 1:
         raise ValueError("cx4_programs: only one program is supported")
+    object_tables = [
+        ObjectTable(canonical(_addr(where, "table", t["table"])), _struct_name(where, t)) for where, t in _items(raw, "object_tables")
+    ]
     sound = [_sound(where, item) for where, item in _items(raw, "sound")]
     if len(sound) > 1:
         raise ValueError("sound: only one upload table is supported")
@@ -717,6 +730,7 @@ def load_hints(path):
         data_banks[site] = bank
     _check_unique("jump_tables", (t.at for t in tables))
     _check_unique("entries", [e.addr for e in entries + unused_code])
+    _check_unique("object_tables", (t.table for t in object_tables))
     _check_unique("direct_pages", (d.at for d in direct_pages))
     _check_unique("indexed_bases", (b.at for b in indexed_bases))
     _check_unique("reject", reject)
@@ -778,6 +792,7 @@ def load_hints(path):
         unused_code=unused_code,
         cx4_programs=cx4_programs,
         sound=sound,
+        object_tables=object_tables,
     )
 
 
@@ -796,6 +811,7 @@ SITE_FIELDS = {
     "data_pointer_halves": ("hi", "lo"),
     "pointer_bytes": ("hi", "lo"),
     "direct_pages": ("at",),
+    "object_tables": ("table",),
     "indexed_bases": ("at",),
     "ram_code": ("source",),
     "cx4_programs": ("at",),

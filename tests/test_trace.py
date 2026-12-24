@@ -2023,3 +2023,22 @@ def test_unused_code_is_traced_without_changing_live_code():
 def test_unused_code_that_is_reached_after_all_is_an_unused_hint():
     cm = run(UNUSED, Hints(unused_code=[Entry(0x8010, True, True)]))
     assert ("unused_code", "$00:8010") in cm.unused_hints
+
+
+OBJECT_TABLE = {0x8000: b"\x7C\x00\x90", 0x9000: b"\x10\x90\x20\x90", 0x9010: b"\xA5\x01\x60", 0x9020: b"\x22\x30\x90\x00\x60", 0x9030: b"\xA5\x02\x6B"}
+
+
+def _object_hints(table=0x9000):
+    from tools.hints import JumpTable, ObjectTable
+
+    return Hints(jump_tables=[JumpTable(0x8000, 0x9000, 2, 0)], object_tables=[ObjectTable(table, "obj")])
+
+
+def test_object_tables_give_every_routine_the_struct():
+    cm = run(OBJECT_TABLE, _object_hints())
+    assert [cm.direct_page.get(a) for a in (0x8000, 0x9010, 0x9020, 0x9030)] == [None, "obj", "obj", "obj"]
+    assert cm.unused_hints == []
+
+
+def test_an_object_table_that_is_no_jump_table_is_unused():
+    assert run(OBJECT_TABLE, _object_hints(0x9100)).unused_hints == [("object_table", "$00:9100")]

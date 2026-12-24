@@ -281,3 +281,12 @@ sound:
   directories: [0x3900, 0x39A8, 0x39AC, 0x39B0, 0x39B4, 0x39B8, 0x39BC]
   instruments: [0x39C8, 0x3AC4, 0x3ACA, 0x3AD0, 0x3AD6, 0x3ADC, 0x3AE2]
   samples: [0x3AF4, 0x9804, 0xA05A, 0xA96C, 0xB240, 0xCC56, 0xE35E]
+object_tables:
+- {table: $00:F831, struct: obj}
+- {table: $00:F59A, struct: obj}
+- {table: $00:F653, struct: obj}
+- {table: $00:F838, struct: obj}
+- {table: $00:F90D, struct: obj}
+- {table: $00:F9EA, struct: obj}
+- {table: $00:FA37, struct: obj}
+- {table: $00:FB8E, struct: obj}

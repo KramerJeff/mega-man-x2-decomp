@@ -765,3 +765,12 @@ def test_data_pointers_can_share_a_bank(tmp_path):
     path.write_text("data_pointers:\n- {at: [$01:8000, $01:8010], bank: 0x06}\n- {at: $01:8020, bank: 0x05}\n")
     found = load_hints(str(path)).data_pointers
     assert found == [DataPointer(0x018000, 6), DataPointer(0x018010, 6), DataPointer(0x018020, 5)]
+
+
+def test_object_tables_name_a_struct(tmp_path):
+    path = tmp_path / "hints.yaml"
+    path.write_text("object_tables:\n- {table: $00:F59A, struct: obj}\n")
+    assert load_hints(str(path)).object_tables == [hints_module.ObjectTable(0x00F59A, "obj")]
+    path.write_text("object_tables:\n- {table: $00:F59A, struct: Obj}\n")
+    with pytest.raises(ValueError, match="snake_case"):
+        load_hints(str(path))
