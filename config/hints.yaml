@@ -1,1 +1,50 @@
-{}
+ram_code:
+- {source: $08:8000, run: $7E:2000, size: 0x5DE}
+- {source: $06:8075, run: $00:1FEF, size: 12}
+- {source: $00:CCF2, run: $7E:2680, size: 0x14F}
+code_pointers:
+- {at: $00:80A7, bank: 0x00, m8: true, x8: true}
+- {at: $00:AD28, bank: 0x00, m8: true, x8: true}
+- {at: $00:B0F1, bank: 0x00, m8: true, x8: true}
+- {at: $00:B24B, bank: 0x00, m8: true, x8: true}
+- {at: $00:EA2B, bank: 0x00, m8: true, x8: true}
+- {at: $07:821E, bank: 0x00, m8: true, x8: true}
+code_pointer_halves:
+- {hi: $00:9CDD, lo: $00:9CE0, bank: 0x00, m8: true, x8: true}
+- {hi: $01:E0D0, lo: $01:E0D3, bank: 0x00, m8: true, x8: true}
+returns:
+  $00:815F: keep
+  $00:816B: keep
+  $00:8184: keep
+plp_flags:
+  $00:8153: [true, true]
+ram_jumps:
+- $00:8145
+jump_tables:
+- {at: $13:F870, table: $13:F873, count: 10, bank: 0x13}
+- {at: $01:F805, table: $01:F82D, count: 12, bank: 0x01}
+- {at: $03:C78A, table: $03:C790, count: 3, bank: 0x03}
+- {at: $03:E43A, table: $03:E459, count: 7, bank: 0x03}
+- {at: $03:E5B2, table: $03:E5B9, count: 2, bank: 0x03}
+- {at: $05:87FA, table: $05:8825, count: 3, bank: 0x05}
+- {at: $07:AC8C, table: $07:AC97, count: 4, bank: 0x07}
+- {at: $07:E5D2, table: $07:E5D6, count: 4, bank: 0x07}
+- {at: $07:F6CB, table: $07:F6DE, count: 2, bank: 0x07}
+- {at: $29:800E, table: $29:801B, count: 3, bank: 0x29}
+flags:
+  $00:9A64: [true, true]
+  $00:D2CB: [true, true]
+  $00:EDCF: [true, true]
+  $01:B194: [true, true]
+  $03:A5DE: [false, false]
+  $03:A5EF: [false, false]
+  $03:C88D: [true, true]
+  $07:9005: [true, true]
+  $08:D65D: [true, false]
+  $07:E5C4: [true, false]
+stale_calls:
+- $01:FC2B
+- $01:FC2E
+- $01:FC31
+- $01:FC34
+- $01:FC4C
