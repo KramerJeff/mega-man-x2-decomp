@@ -91,3 +91,10 @@ def test_boot_code_is_logged(console, rom, tmp_path):
     facts = read_facts(tmp_path / "log.txt")
     assert 0x00CE41 in facts.ops
     assert any(address >= 0x7E2000 for address in facts.ops)
+
+
+def test_joined_logs_merge(tmp_path):
+    path = tmp_path / "log.txt"
+    path.write_text("op 008000 0 1 00 0000 0001 0002 0003 0004\nop 008000 1 1 7E 0000 0000 0001 0005 0006\n")
+    op = read_facts(path).ops[0x008000]
+    assert (op.m8, op.dbs, op.x_min, op.x_max, op.y_min, op.y_max) == ({0, 1}, {0, 0x7E}, 0, 2, 3, 6)

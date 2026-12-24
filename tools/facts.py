@@ -32,12 +32,15 @@ class Facts:
     cx4_code: set = field(default_factory=set)
     cx4_reads: set = field(default_factory=set)
 
+    def add_op(self, address, op):
+        if address in self.ops:
+            self.ops[address].add(op)
+        else:
+            self.ops[address] = op
+
     def add(self, other):
         for address, op in other.ops.items():
-            if address in self.ops:
-                self.ops[address].add(op)
-            else:
-                self.ops[address] = op
+            self.add_op(address, op)
         for mine, theirs in ((self.reads, other.reads), (self.dma, other.dma)):
             for address, values in theirs.items():
                 mine.setdefault(address, set()).update(values)
@@ -62,7 +65,7 @@ def read_facts(path):
             kind, *parts = line.split()
             if kind == "op":
                 ends = [int(value, 16) for value in parts[5:9]]
-                facts.ops[int(parts[0], 16)] = Op(*(_values(part) for part in parts[1:5]), *ends)
+                facts.add_op(int(parts[0], 16), Op(*(_values(part) for part in parts[1:5]), *ends))
             elif kind == "read":
                 for address in _span(parts):
                     facts.reads.setdefault(address, set()).add(int(parts[2], 16))
