@@ -76,6 +76,7 @@ class CodeMap:
     offset_words: dict = field(default_factory=dict)
     dropping_callees: set = field(default_factory=set)
     stale_calls: set = field(default_factory=set)
+    unused: set = field(default_factory=set)
     kept_callees: set = field(default_factory=set)
     ram_blocks: RamBlocks = field(default_factory=RamBlocks)
 
@@ -222,11 +223,16 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
     used = set()
     table_bytes = set()
 
-    for entry in list(entries) + list(hints.entries):
+    def start(entry):
         addr = canonical(entry.addr)
         cm.labels.add(addr)
         cm.seeds.add(addr)
         heapq.heappush(work, (addr, entry.m8, entry.x8, ()))
+
+    for entry in list(entries) + list(hints.entries):
+        start(entry)
+    live = set()
+    unused_code = list(hints.unused_code)
 
     def target(addr, instr_addr, m8, x8, keep=()):
         if pc_or_none(rom, addr) is None:
@@ -271,7 +277,15 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
                 dests.append(canonical(dest))
         cm.code_table_spans.append((canonical(ct.table), canonical(ct.table) + last, dests))
 
-    while work or flow.waiting:
+    while work or flow.waiting or unused_code:
+        if not work and not flow.waiting:
+            live = set(cm.instrs)
+            for entry in unused_code:
+                if canonical(entry.addr) not in live:
+                    used.add(("unused_code", canonical(entry.addr)))
+                    start(entry)
+            unused_code = []
+            continue
         if not work:
             for call, effects in flow.ready_calls():
                 wait = flow.waiting.pop(call)
@@ -285,6 +299,8 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
             pc = pc_or_none(rom, addr)
             if pc is None:
                 cm.stops.append(Stop(addr, "non_rom"))
+                break
+            if addr in live:
                 break
             if pinned.get(addr, (m8, x8)) != (m8, x8):
                 m8, x8 = pinned[addr]
@@ -465,6 +481,7 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
                     break
                 flow.effects[addr] = {KEPT}
             addr = next_addr
+    cm.unused = set(cm.instrs) - live if live else set()
     cm.mixed_flags = [c for c in cm.conflicts if not flow.changes_decoding(c.addr, *(a != b for a, b in zip(c.first, c.second)))]
     cm.conflicts = [c for c in cm.conflicts if c not in cm.mixed_flags]
     used.update(("flags", a) for a in flow.pins_used)
@@ -503,14 +520,16 @@ def _meet(old, new):
 
 
 class _Flow:
-    def __init__(self, instrs, meet):
+    def __init__(self, instrs, meet, unused=()):
         self.instrs = instrs
+        self.unused = unused
+        self.source = None
         self.meet = meet
         self.states = {}
         self.work = []
 
     def join(self, addr, state):
-        if addr not in self.instrs:
+        if addr not in self.instrs or (self.source in self.unused and addr not in self.unused):
             return
         merged = self.meet(self.states.get(addr), state)
         if merged != self.states.get(addr):
@@ -866,13 +885,13 @@ def _summaries(cm, hints):
 
 def track_data_bank(cm, hints):
     forced = {canonical(a): b for a, b in hints.data_banks.items()}
-    flow = _Flow(cm.instrs, _meet)
+    flow = _Flow(cm.instrs, _meet, cm.unused)
     states, work, join = flow.states, flow.work, flow.join
 
     for addr in cm.seeds | (forced.keys() & cm.instrs.keys()):
         join(addr, (None, (), None))
     while work:
-        addr = work.pop()
+        addr = flow.source = work.pop()
         instr = cm.instrs[addr]
         db, stack, imm = states[addr]
         if addr in forced:
@@ -1278,13 +1297,13 @@ def _track_regs(cm, tracker):
     summaries = _summarize_regs(cm, tracker)
     tracker.learn(cm, summaries)
     width = tracker.tracked
-    flow = _Flow(cm.instrs, tracker.meet)
+    flow = _Flow(cm.instrs, tracker.meet, cm.unused)
     states, work, join = flow.states, flow.work, flow.join
 
     for addr in cm.seeds | (tracker.forced.keys() & cm.instrs.keys()):
         join(addr, (tracker.unknown, (), None))
     while work:
-        addr = work.pop()
+        addr = flow.source = work.pop()
         instr = cm.instrs[addr]
         regs, stack, imm = states[addr]
         regs = tracker.enter(cm, addr, regs)
@@ -1331,6 +1350,7 @@ def _unused_hints(hints, used, cm):
     declared |= {("data_pointer_pairs", canonical(p.lo)) for p in hints.data_pointer_pairs}
     declared |= {("data_pointer_halves", canonical(h.hi)) for h in hints.data_pointer_halves}
     declared |= {("returns", canonical(a)) for a in hints.returns}
+    declared |= {("unused_code", canonical(e.addr)) for e in hints.unused_code}
     declared |= {("stale_call", canonical(a)) for a in hints.stale_calls}
     declared |= {("flags", canonical(a)) for a in hints.flags}
     declared |= {("plp_flags", canonical(a)) for a in hints.plp_flags}

@@ -165,6 +165,7 @@ class Hints:
     ram_jumps: list = field(default_factory=list)
     flags: dict = field(default_factory=dict)
     stale_calls: list = field(default_factory=list)
+    unused_code: list = field(default_factory=list)
 
 
 def parse_addr(value):
@@ -184,6 +185,7 @@ SECTIONS = {f.name for f in fields(Hints)}
 ITEM_KEYS = {
     "jump_tables": ("at", "table", "count", "bank"),
     "entries": ("addr", "m8", "x8"),
+    "unused_code": ("addr", "m8", "x8"),
     "code_pointers": ("at", "bank", "m8", "x8"),
     "code_pointer_halves": ("hi", "lo", "bank", "m8", "x8"),
     "data_tables": ("table", "count", "bank"),
@@ -434,6 +436,13 @@ def _flag_pair(where, value):
     raise ValueError(f"{where}: expected [m8, x8] or {{m8:, x8:}}")
 
 
+def _entries(raw, section):
+    return [
+        Entry(_addr(where, "addr", e["addr"]), _flag(where, "m8", e["m8"]), _flag(where, "x8", e["x8"]))
+        for where, e in _items(raw, section)
+    ]
+
+
 def _flag_map(raw, section):
     found = {}
     for key, value in _mapping(raw, section).items():
@@ -515,14 +524,8 @@ def load_hints(path):
     for k, v in _mapping(raw, "returns").items():
         callee = canonical(_addr("returns", "address", k))
         returns[callee] = _return_flags(callee, v)
-    entries = [
-        Entry(
-            _addr(where, "addr", e["addr"]),
-            _flag(where, "m8", e["m8"]),
-            _flag(where, "x8", e["x8"]),
-        )
-        for where, e in _items(raw, "entries")
-    ]
+    entries = _entries(raw, "entries")
+    unused_code = _entries(raw, "unused_code")
     reject = _addresses(raw, "reject")
     not_routines = _addresses(raw, "not_routines")
     ram_jumps = _addresses(raw, "ram_jumps")
@@ -614,7 +617,7 @@ def load_hints(path):
             raise ValueError(f"data_banks {fmt_addr(site)}: bank {value!r} is not a byte")
         data_banks[site] = bank
     _check_unique("jump_tables", (t.at for t in tables))
-    _check_unique("entries", (e.addr for e in entries))
+    _check_unique("entries", [e.addr for e in entries + unused_code])
     _check_unique("direct_pages", (d.at for d in direct_pages))
     _check_unique("indexed_bases", (b.at for b in indexed_bases))
     _check_unique("reject", reject)
@@ -671,12 +674,14 @@ def load_hints(path):
         ram_jumps=ram_jumps,
         flags=flags,
         stale_calls=stale_calls,
+        unused_code=unused_code,
     )
 
 
 SITE_FIELDS = {
     "jump_tables": ("at",),
     "entries": ("addr",),
+    "unused_code": ("addr",),
     "code_pointers": ("at",),
     "code_tables": ("table",),
     "data_tables": ("table",),

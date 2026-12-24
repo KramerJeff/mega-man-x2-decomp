@@ -2000,3 +2000,26 @@ def test_kept_routine_keeps_the_data_bank_and_direct_page():
     cm = run(YIELD, hints)
     assert cm.data_bank[0x8003] == 0x06
     assert cm.direct_page[0x8003] == 0
+
+
+UNUSED = {0x8000: b"\x20\x10\x80\x60", 0x8008: b"\xC2\x20\x20\x10\x80\x60", 0x8010: b"\xA9\x01\x60"}
+
+
+def test_unused_code_is_traced_without_changing_live_code():
+    hints = Hints(
+        unused_code=[Entry(0x8008, True, True)],
+        data_banks={0x8000: 0x06},
+        direct_pages=[DirectPage(0x8000, 0x0000, None)],
+    )
+    cm = run(UNUSED, hints)
+    assert 0x800D in cm.instrs
+    assert cm.conflicts == [] and cm.mixed_flags == []
+    assert cm.data_bank[0x8010] == 0x06
+    assert cm.direct_page[0x8010] == 0
+    assert cm.unused == {0x8008, 0x800A, 0x800D}
+    assert cm.unused_hints == []
+
+
+def test_unused_code_that_is_reached_after_all_is_an_unused_hint():
+    cm = run(UNUSED, Hints(unused_code=[Entry(0x8010, True, True)]))
+    assert ("unused_code", "$00:8010") in cm.unused_hints
