@@ -98,7 +98,9 @@ Also left for later: the sound parts of `emit` (Phase 6), the X1 forms in `offse
 
 Exit: `check_build` prints `MATCH` from a trace of the reset vector alone, with the rest as `db`.
 
-### Phase 2: ground truth from play (1 day)
+### Phase 2: ground truth from play (1 day; the full playthrough and step 4 are still open)
+
+Result: LakeSnes has no Cx4, so `host/` adds our own core. 23 movies start at power-on. They cover every stage, the attract mode, options, right and wrong passwords, deaths, game over, stage clears and the ending with its credits. The stage and ending movies use pokes. The logs hold 52,046 instructions, and all but two are traced (`docs/systems/quirks.md`). The ending scene code never reads the Zero parts, so there is one ending scene, not two.
 
 1. Pick the logging emulator. First choice is the LakeSnes core X1 used, if it runs the Cx4. If not, drive Mesen2 by Lua script.
 2. Record input movies: one full playthrough, plus short ones per stage, password screen, deaths and both endings.
@@ -107,7 +109,7 @@ Exit: `check_build` prints `MATCH` from a trace of the reset vector alone, with 
 
 Exit: a committed facts file (addresses only, no ROM bytes) and a movie set that reaches every stage.
 
-### Phase 3: full code coverage (1 to 2 days)
+### Phase 3: full code coverage (done 2026-12-23)
 
 1. New hint `ram_code` (ROM start, RAM base, length). Trace the block at `$7E:2000` and the vectors that point into it.
 2. Boot, NMI, IRQ, the main loop and whatever X2 uses to dispatch tasks. Write `docs/systems/boot_and_interrupts.md`.
@@ -182,6 +184,5 @@ Exit: every routine is in C, and the full playthrough movie from Phase 2 matches
 
 ## Open questions
 
-- Does LakeSnes run the Cx4 well enough to log from? Answered in Phase 2, step 1.
 - Is the X2 sound driver the X1 driver? Answered in Phase 6, step 1.
 - How does asar take the Cx4 program: macros that write 16-bit words, or bytes our encoder writes to an include file? Decided in Phase 4.

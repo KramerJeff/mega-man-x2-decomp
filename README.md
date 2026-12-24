@@ -9,7 +9,7 @@ You need your own legally obtained ROM. This repo contains no game code or data.
 
 ## Status
 
-Phase 1 of 9 done (2026-12-23): the tools and the build gate work. The ROM rebuilds byte for byte from a trace of the reset vector, with the rest as raw bytes.
+Phases 1 and 3 of 9 done (2026-12-23). All of the game's 65816 code is traced from the vectors and checked against logs of the real game. The rest is still raw bytes, and the ROM rebuilds byte for byte. Phase 2 still lacks a full playthrough movie and the comparison with the recomp's list.
 
 ## Setup
 

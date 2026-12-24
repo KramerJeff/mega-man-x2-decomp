@@ -71,6 +71,8 @@ After slot 5 it clears `$09CE`, so the frame counts as done, and then looks at s
 
 The waiting routines keep X, Y and the flags. A is lost.
 
+The data bank and direct page are not saved. A task wakes up with whatever the last task left, so nearly all tasks wait only while the data bank is `$06`. The intro scenes in banks `$18` and `$19` do not. The logs show `$00:B293` and `$00:B30E` waking with bank `$18`; both set the bank again on the next instruction.
+
 ## NMI
 
 `nmi_handler` saves the registers, sets the data bank to `$06`, turns the screen off, and then:
