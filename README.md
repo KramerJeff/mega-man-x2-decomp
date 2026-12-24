@@ -16,5 +16,6 @@ Phase 1 of 9 done (2026-12-23): the tools and the build gate work. The ROM rebui
 1. Install Python 3.12.
 2. Put `Mega Man X2 (USA).sfc` (sha1 `637079014421563283cded6aeaa0604597b2e33c`) in the repo root, or set env `MMX2_ROM` to its path.
 3. Download asar 1.91 from https://github.com/RPGHacker/asar/releases and put `asar.exe` in `tools/bin/`.
-4. Run `pip install -r requirements.txt`.
-5. Run `python -m pytest`, then `python tools/check_build.py`. The last line must be `MATCH 637079014421563283cded6aeaa0604597b2e33c`.
+4. Install LLVM (for `clang`) and Visual Studio's C++ tools. Put the source of LakeSnes (https://github.com/elzo-d/LakeSnes, commit `9db90b86e46a377609305e298dd92d71cd1d4c8a`) in `build/lakesnes_src/`.
+5. Run `pip install -r requirements.txt`.
+6. Run `python -m pytest`, then `python tools/check_build.py`. The last line must be `MATCH 637079014421563283cded6aeaa0604597b2e33c`.

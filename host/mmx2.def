@@ -4,3 +4,15 @@ EXPORTS
     cx4_read
     cx4_write
     cx4_run
+    console_new
+    console_free
+    console_frame
+    console_ram
+    console_vram
+    console_cgram
+    console_oam
+    console_picture
+    console_save
+    console_load
+    console_log
+    console_write_facts

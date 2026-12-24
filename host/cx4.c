@@ -74,6 +74,13 @@ static uint32_t ram_clocks(const Cx4 *chip) {
     return 1u + (chip->ports[WAIT_STATES] & 7u);
 }
 
+static void mark(const Cx4 *chip, uint32_t address, uint8_t how) {
+    uint32_t offset = ((address & 0x7F0000u) >> 1) | (address & 0x7FFFu);
+    if (chip->seen && (address & 0x8000u) && offset < chip->rom_size) {
+        chip->seen[offset] |= how;
+    }
+}
+
 static bool is_ram(uint32_t address) {
     return (address & 0x40E000u) == 0x6000u && (address & 0xFFFu) < CX4_RAM_BYTES;
 }
@@ -135,6 +142,7 @@ static void start_dma(Cx4 *chip) {
     uint32_t length = port_value(chip, DMA_LENGTH, 2u);
     uint32_t target = port_value(chip, DMA_TARGET, 3u);
     for (uint32_t i = 0u; i < length; i++) {
+        mark(chip, source + i, CX4_SEEN_DATA);
         bus_write(chip, target + i, bus_read(chip, source + i));
     }
     chip->dma_clocks = length * (rom_clocks(chip) + ram_clocks(chip));
@@ -220,7 +228,10 @@ static uint32_t read_register(Cx4 *chip, uint32_t number) {
         case 0x20: return chip->pc;
         case 0x28: return chip->page_register;
         case 0x2E:
-        case 0x2F: chip->bus_wait = rom_clocks(chip); return bus_read(chip, chip->bus_address);
+        case 0x2F:
+            chip->bus_wait = rom_clocks(chip);
+            mark(chip, chip->bus_address, CX4_SEEN_DATA);
+            return bus_read(chip, chip->bus_address);
         default: return 0u;
     }
 }
@@ -452,6 +463,8 @@ static void step(Cx4 *chip) {
         return;
     }
     uint16_t word = chip->cache[chip->cache_page][chip->pc];
+    mark(chip, chip->cache_tag[chip->cache_page] + chip->pc * 2u, CX4_SEEN_CODE);
+    mark(chip, chip->cache_tag[chip->cache_page] + chip->pc * 2u + 1u, CX4_SEEN_CODE);
     move_pc(chip);
     execute(chip, word);
     chip->clocks--;

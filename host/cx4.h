@@ -7,11 +7,14 @@
 
 #define CX4_RAM_BYTES 0xC00u
 #define CX4_PAGE_WORDS 256u
+#define CX4_SEEN_CODE 1u
+#define CX4_SEEN_DATA 2u
 #define CX4_STACK_LEVELS 8u
 
 typedef struct {
     const uint8_t *rom;
     uint32_t rom_size;
+    uint8_t *seen;
     uint8_t ram[CX4_RAM_BYTES];
     uint32_t a;
     uint64_t product;
