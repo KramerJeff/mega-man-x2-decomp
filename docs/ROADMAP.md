@@ -46,7 +46,7 @@ Rule: read it and compare against it. Never copy its code or data files into thi
 
 | Source in the recomp | Use |
 | --- | --- |
-| `docs/CX4.md` | Cx4 register map at `$7F40-$7FAF`, how the program starts, the boot self-test |
+| `docs/systems/cx4.md` | Cx4 register map at `$7F40-$7FAF`, how the program starts, the boot self-test |
 | `README.md` | RAM interrupt handlers, the un-armed IRQ spin loop, when NMI is armed |
 | `symbols/instruction_metadata.tsv` | 32,462 instruction starts with M/X flags. A local cross-check for our tracer. It comes from bogaa/dizProjects (kandowontu). |
 | `recomp/tier2_coverage.json` | 805 call and jump sites inside the RAM code. A cross-check for Phase 3. |
@@ -118,7 +118,9 @@ Exit: a committed facts file (addresses only, no ROM bytes) and a movie set that
 
 Exit: every logged instruction is traced. Raw jumps 0, raw table words 0, stops 0, conflicts 0.
 
-### Phase 4: Cx4 (1 day)
+### Phase 4: Cx4 (done 2026-12-23)
+
+Result: all 3,051 instructions are asar macros, one per Cx4 instruction, and no word is raw. Notes are in `docs/systems/cx4.md`.
 
 1. Find the Cx4 program in the ROM from the entry addresses the game writes to `$7F49-$7F4F`.
 2. Write `tools/cx4_decode.py` and an encoder, test-first, against the HG51B instruction set.
@@ -185,4 +187,4 @@ Exit: every routine is in C, and the full playthrough movie from Phase 2 matches
 ## Open questions
 
 - Is the X2 sound driver the X1 driver? Answered in Phase 6, step 1.
-- How does asar take the Cx4 program: macros that write 16-bit words, or bytes our encoder writes to an include file? Decided in Phase 4.
+

@@ -3,6 +3,7 @@ import os
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from tools.cx4_trace import trace_cx4
 from tools.decode import decode, instr_size
 from tools.flag_flow import KEPT, FlagFlow, apply
 from tools.hints import CodePointer, CodeTable, Entry, HALF_LOADS, POINTER_MNEMONICS, Hints, JumpTable, expand_long_record_pointers, expand_record_pointers, load_hints, load_project_hints, parse_addr
@@ -79,6 +80,7 @@ class CodeMap:
     unused: set = field(default_factory=set)
     kept_callees: set = field(default_factory=set)
     ram_blocks: RamBlocks = field(default_factory=RamBlocks)
+    cx4: object = None
 
     def add_table(self, use):
         known = self.tables.get(use.table)
@@ -184,6 +186,7 @@ def _keep_word_tables(rom, cm, used, declared, width, kind, kept):
 def trace(rom, entries, hints, auto_tables=True, structs=None):
     cm = CodeMap.empty()
     blocks = cm.ram_blocks = RamBlocks(hints.ram_code)
+    cm.cx4 = next((trace_cx4(rom, p) for p in hints.cx4_programs), None)
     cm.not_routines = {canonical(a) for a in hints.not_routines}
     for table in hints.offset_tables:
         if table.form:

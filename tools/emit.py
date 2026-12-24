@@ -3,6 +3,8 @@ import os
 from dataclasses import dataclass, field
 from functools import cached_property
 
+from tools import emit_cx4
+from tools.cx4_decode import macro_lines
 from tools.emit_data import (
     ABSOLUTE_DATA_MODES,
     ABSOLUTE_JUMPS,
@@ -88,6 +90,7 @@ class Emitted(list):
     offset_words = 0
     raw_data_refs = 0
     raw_indirect = 0
+    cx4_raw_words = 0
     data_labels = 0
     raw_data_ref_sites = ()
     ram_operands = 0
@@ -794,6 +797,12 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
     written.offset_words = len(cm.offset_words)
     if len(rom) >= 0x8000 and HEADER_AT not in placed.covered and HEADER_AT not in tables.items:
         data_names[HEADER_AT] = "rom_header"
+    if cm.cx4:
+        cx4_names = emit_cx4.label_names(cm.cx4, symbols)
+        cx4_lines, written.cx4_raw_words = emit_cx4.program_lines(rom, cm.cx4, cx4_names)
+        emit_cx4.check_clear(cm.cx4, placed.covered, table_lines, data_names)
+        table_lines.update(cx4_lines)
+        data_names.update(cx4_names)
     written.data_labels = len(data_names)
     emitted_names = set(names.values()) | set(data_names.values())
     written.unplaced = sum(1 for name in set(symbols.rom.values()) if name not in emitted_names)
@@ -907,6 +916,8 @@ def emit(rom, cm, symbols, out_dir, assets=(), mark=None, plan=None, structs=Non
             text = f"{base}+{target - offset_from}"
         data_refs[addr] = (target, text, mirror)
     edges = _block_edges(blocks, load_names)
+    if cm.cx4:
+        edges.setdefault(cm.cx4.start, []).append("cx4_program:")
     ctx = BankContext(rom, placed, names, pointer_sites, table_lines, data_names, data_refs, asset_at, overrides, mark if mark is not None and written.mark_error is None else None, written.operand_plan, edges)
     for piece in layout:
         if piece.bank >= banks:
@@ -929,8 +940,10 @@ def emit(rom, cm, symbols, out_dir, assets=(), mark=None, plan=None, structs=Non
         os.path.join(out_dir, "structs.asm"),
         [f"{n} = ${o:02X}" for n, o in sorted(written.struct_defs.items(), key=lambda kv: (kv[1], kv[0]))],
     )
+    _write_or_remove(os.path.join(out_dir, "cx4.asm"), macro_lines() if cm.cx4 else [])
     main = (
         ["lorom"]
+        + (['incsrc "cx4.asm"'] if cm.cx4 else [])
         + (['incsrc "hardware.asm"'] if written.hardware_defs else [])
         + (['incsrc "structs.asm"'] if written.struct_defs else [])
         + [f"{n} = ${a:06X}" for n, a in sorted(written.ram_defs.items(), key=lambda kv: kv[1])]

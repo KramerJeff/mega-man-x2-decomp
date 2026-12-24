@@ -24,6 +24,7 @@ COUNTS = (
     ("raw data refs", "raw_data_refs"),
     ("raw indirect", "raw_indirect"),
     ("raw jumps", "raw_jumps"),
+    ("raw Cx4 words", "cx4_raw_words"),
     ("raw table words", "raw_table_words"),
     ("data table words", "data_table_words"),
     ("long data table words", "long_data_table_words"),

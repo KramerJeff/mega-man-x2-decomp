@@ -331,6 +331,8 @@ def _indexed_base_problem(instr, symbol, symbols):
 
 def validate(rom, hints, cm, symbols=None):
     problems = []
+    if cm.cx4:
+        problems += [Problem("cx4_programs", cm.cx4.address(at), "the next Cx4 instruction is unknown") for at in cm.cx4.stops]
     placed = cm.placed_instrs()
     inside = {a + b for a, i in placed.items() for b in range(1, i.size)}
     for table in hints.jump_tables:

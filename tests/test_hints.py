@@ -2,7 +2,7 @@ import pytest
 
 import tools.hints as hints_module
 from tests.helpers import make_rom
-from tools.hints import CodeTable, load_hints
+from tools.hints import CodeTable, Cx4Program, load_hints
 
 
 def write(tmp_path, text):
@@ -744,3 +744,17 @@ def test_load_hints_reads_not_routines_and_a_pair_bank(tmp_path):
     h = load_hints(write(tmp_path, "not_routines: [$01:9F8A]\ndata_pointer_pairs:\n- {lo: $05:8010, bank_at: $05:8013, bank: $05}\n"))
     assert h.not_routines == [0x019F8A]
     assert h.data_pointer_pairs == [hints_module.DataPointerPair(0x058010, 0x058013, 5)]
+
+
+def test_loads_cx4_programs(tmp_path):
+    path = tmp_path / "hints.yaml"
+    path.write_text("cx4_programs:\n- {at: $02:8000, words: 0x100, entries: [$02:8000, $02:8010]}\n")
+    assert load_hints(str(path)).cx4_programs == [Cx4Program(0x028000, 0x100, [0x028000, 0x028010])]
+
+
+@pytest.mark.parametrize("entry", ["$02:8001", "$02:8200", "$02:7FFE"])
+def test_cx4_entry_must_be_a_word_of_the_program(tmp_path, entry):
+    path = tmp_path / "hints.yaml"
+    path.write_text(f"cx4_programs:\n- {{at: $02:8000, words: 0x100, entries: [{entry}]}}\n")
+    with pytest.raises(ValueError, match="cx4_programs"):
+        load_hints(str(path))

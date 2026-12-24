@@ -13,6 +13,8 @@
 | Raw branch operands | 0 |
 | Raw jumps | 0 |
 | Raw indirect jumps | 0 |
+| Cx4 instructions | 3051 |
+| Raw Cx4 words | 0 |
 | Raw table words | 0 |
 | Raw data refs | 0 |
 | Tables skipped | 0 |

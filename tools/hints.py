@@ -139,6 +139,13 @@ class RamCode:
 
 
 @dataclass
+class Cx4Program:
+    at: int
+    words: int
+    entries: list
+
+
+@dataclass
 class Hints:
     jump_tables: list = field(default_factory=list)
     returns: dict = field(default_factory=dict)
@@ -166,6 +173,7 @@ class Hints:
     flags: dict = field(default_factory=dict)
     stale_calls: list = field(default_factory=list)
     unused_code: list = field(default_factory=list)
+    cx4_programs: list = field(default_factory=list)
 
 
 def parse_addr(value):
@@ -200,6 +208,7 @@ ITEM_KEYS = {
     "index_registers": ("at", "reg", "struct"),
     "indexed_bases": ("at", "symbol"),
     "ram_code": ("source", "run", "size"),
+    "cx4_programs": ("at", "words", "entries"),
 }
 OPTIONAL_KEYS = {
     "offset_tables": ("form",),
@@ -350,6 +359,21 @@ def _ram_code(where, item):
     if (source & 0xFFFF) + block.size > 0x10000 or (run & 0xFFFF) + block.size > 0x10000:
         raise ValueError(f"{where}: runs past the end of the bank")
     return block
+
+
+def _cx4_program(where, item):
+    start = canonical(_addr(where, "at", item["at"]))
+    words = _bounded(where, "words", item["words"], 0x4000)
+    if words < 1 or not is_rom_address(start) or (start & 0xFFFF) + 2 * words > 0x10000:
+        raise ValueError(f"{where}: the program must fit in one ROM bank")
+    if not isinstance(item["entries"], list) or not item["entries"]:
+        raise ValueError(f"{where}: entries must be a list of addresses")
+    entries = [canonical(_addr(where, "entries", e)) for e in item["entries"]]
+    for entry in entries:
+        if not start <= entry < start + 2 * words or (entry - start) % 2:
+            raise ValueError(f"{where}: entry {fmt_addr(entry)} is not a word of the program")
+    _check_unique("cx4_programs", entries)
+    return Cx4Program(start, words, entries)
 
 
 def check_ram_code_overlaps(blocks):
@@ -603,6 +627,9 @@ def load_hints(path):
     indexed_bases = [_indexed_base(where, b) for where, b in _items(raw, "indexed_bases")]
     ram_code = [_ram_code(where, item) for where, item in _items(raw, "ram_code")]
     check_ram_code_overlaps(ram_code)
+    cx4_programs = [_cx4_program(where, item) for where, item in _items(raw, "cx4_programs")]
+    if len(cx4_programs) > 1:
+        raise ValueError("cx4_programs: only one program is supported")
     inline_args = {}
     for key, count in _mapping(raw, "inline_args").items():
         callee = canonical(_addr("inline_args", "address", key))
@@ -675,6 +702,7 @@ def load_hints(path):
         flags=flags,
         stale_calls=stale_calls,
         unused_code=unused_code,
+        cx4_programs=cx4_programs,
     )
 
 
@@ -694,6 +722,7 @@ SITE_FIELDS = {
     "direct_pages": ("at",),
     "indexed_bases": ("at",),
     "ram_code": ("source",),
+    "cx4_programs": ("at",),
 }
 
 
