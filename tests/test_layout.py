@@ -148,3 +148,9 @@ def test_missing_unnamed_label_says_to_give_the_symbol_name():
     pieces = [Piece("engine/x.asm", 0, 0x008004, 0x008008, None, "between")]
     with pytest.raises(ValueError, match="symbol name"):
         split_bank(0, LINES, pieces)
+
+
+def test_split_bank_finds_a_label_that_leaves_the_scope_alone():
+    lines = ["org $008000", "first:", "rts", "#numbers:", "db $01", "last:", "rts"]
+    pieces = [Piece("engine/numbers.asm", 0, 0x008001, 0x008002, "numbers", "last")]
+    assert split_bank(0, lines, pieces)[1] == {"engine/numbers.asm": ["#numbers:", "db $01"]}

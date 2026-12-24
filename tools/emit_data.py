@@ -113,11 +113,11 @@ def plan_data(rom, cm, placed, tables, wanted, written):
     return plan, targets, targets - direct_targets
 
 
-def data_label_names(symbols, targets, indirect_only):
+def data_label_names(symbols, targets, indirect_only, planned=None):
     names = {}
     for t in targets:
         prefix = "jtbl" if t in indirect_only else "data"
-        names[t] = symbols.name_for(t) or f"{prefix}_{t:06X}"
+        names[t] = symbols.name_for(t) or (planned or {}).get(t) or f"{prefix}_{t:06X}"
     return names
 
 

@@ -52,9 +52,9 @@ def shift_lines(lines, label=None):
     bank = lines[0][5:7]
     at = 1
     if label is not None:
-        if f"{label}:" not in lines:
+        at = next((i for i, line in enumerate(lines) if line.removeprefix("#") == f"{label}:"), None)
+        if at is None:
             raise ShiftError(f"bank ${bank} has no label {label}")
-        at = lines.index(f"{label}:")
     free = _free_line(lines, at)
     if free is None:
         raise ShiftError(f"bank ${bank} has no free space at its end")

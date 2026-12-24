@@ -141,6 +141,7 @@ def main():
     from tools.emit import emit
     from tools.extract_assets import load_assets
     from tools.layout import project_layout
+    from tools.name_queue import routine_starts
     from tools.rom import load_rom, rom_path
     from tools.structs import load_project_structs
     from tools.symbols import load_symbols
@@ -160,6 +161,7 @@ def main():
             load_assets(os.path.join(root, "config", "assets.yaml")),
             structs=load_project_structs(root),
             layout=layout,
+            routines=routine_starts(cm) - set(cm.not_routines),
         )
     text = render_markdown(report(rom, cm, symbols, emitted, layout=layout))
     print(text)

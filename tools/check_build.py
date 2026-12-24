@@ -12,6 +12,7 @@ from tools.emit import emit
 from tools.extract_assets import extract, load_assets
 from tools.hints import load_project_hints
 from tools.layout import project_layout
+from tools.name_queue import routine_starts
 from tools.rom import ROOT, fmt_addr, load_rom, pc_to_snes, rom_path
 from tools.structs import load_project_structs
 from tools.symbols import load_symbols
@@ -77,7 +78,7 @@ def build(no_emit=False, rom=None, root=None):
         codemap = trace_project(rom, root)
         symbols = load_symbols(os.path.join(root, "symbols"))
         problems = _hint_problems(rom, codemap, symbols, root)
-        emitted = emit(rom, codemap, symbols, asm_dir, assets, structs=load_project_structs(root), layout=project_layout(root, symbols))
+        emitted = emit(rom, codemap, symbols, asm_dir, assets, structs=load_project_structs(root), layout=project_layout(root, symbols), routines=routine_starts(codemap) - set(codemap.not_routines))
     out = os.path.join(root, "build", "mmx2.sfc")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     if os.path.exists(out):

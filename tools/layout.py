@@ -97,7 +97,7 @@ def _label_indexes(lines):
     indexes = {}
     for index, line in enumerate(lines):
         if line.endswith(":"):
-            indexes.setdefault(line, index)
+            indexes.setdefault(line.removeprefix("#"), index)
     return indexes
 
 

@@ -96,3 +96,8 @@ def test_shift_points_file(tmp_path):
     path = tmp_path / "points.txt"
     path.write_text("27 data_2780EA\n")
     assert load_points(path) == {0x27: "data_2780EA"}
+
+
+def test_a_label_that_leaves_the_scope_alone_is_found_too():
+    lines = ["org $018000", "rts", "#walk_data:", "db $01", PAD]
+    assert shift_lines(lines, "walk_data")[1:4] == ["rts", "db $00", "#walk_data:"]

@@ -5,6 +5,7 @@ from functools import cached_property
 
 from tools import emit_cx4
 from tools.cx4_decode import macro_lines
+from tools.data_names import plan_data_names
 from tools.sound import SWAP, sound_lines
 from tools.emit_data import (
     ABSOLUTE_DATA_MODES,
@@ -19,6 +20,7 @@ from tools.emit_data import (
 )
 from tools.hardware import HARDWARE
 from tools.layout import split_bank, write_lines
+from tools.local_labels import LocalLabels, plan_local_labels
 from tools.rom import canonical, fmt_addr, pc_or_none, snes_to_pc
 from tools.symbols import is_ram_address
 
@@ -304,6 +306,13 @@ def format_instr(instr, names=None, pointers=None, covered=None, data_refs=None,
     return f"{mn}{SUFFIX[mode]} " + OPERAND[mode].format(op)
 
 
+def code_target(instr):
+    if instr.mode in ("relative", "relative_long"):
+        return instr.operand
+    target = jump_target(instr)
+    return target[0] if target else None
+
+
 def _db_lines(data):
     for i in range(0, len(data), 16):
         yield "db " + ",".join(f"${b:02X}" for b in data[i:i + 16])
@@ -512,6 +521,7 @@ class BankContext:
     mark: tuple = None
     operands: dict = field(default_factory=dict)
     block_edges: dict = field(default_factory=dict)
+    local: LocalLabels = field(default_factory=LocalLabels)
 
     @cached_property
     def data_points(self):
@@ -531,6 +541,13 @@ def _render_bank(ctx, bank):
     mark_at = ctx.mark[0] if ctx.mark else None
     all_points = ctx.data_points
 
+    local = ctx.local
+    code_labels = sorted(a for a in names if a >> 16 == bank)
+
+    def scope_mark(at):
+        following = bisect_left(code_labels, at)
+        return "#" if following < len(code_labels) and code_labels[following] in local.short else ""
+
     def data_lines(start_addr, end_addr):
         cursor = start_addr
         for at in all_points[bisect_left(all_points, start_addr):bisect_left(all_points, end_addr)]:
@@ -542,7 +559,7 @@ def _render_bank(ctx, bank):
             if at == mark_at:
                 yield ctx.mark[1] + ":"
             if at in data_names:
-                yield data_names[at] + ":"
+                yield scope_mark(at) + data_names[at] + ":"
             if at in table_lines:
                 yield table_lines[at][1]
                 cursor = at + table_lines[at][0]
@@ -555,6 +572,7 @@ def _render_bank(ctx, bank):
 
     lines = [f"org ${bank:02X}8000"]
     pos = bank << 16 | 0x8000
+    scope = None
     end = pos + 0x8000
     for instr in placed.by_bank.get(bank, []):
         addr = instr.addr
@@ -564,8 +582,13 @@ def _render_bank(ctx, bank):
         if ctx.mark and addr == ctx.mark[0]:
             lines.append(ctx.mark[1] + ":")
         if addr in names:
-            lines.append(names[addr] + ":")
-        lines.append(ctx.overrides.get(addr) or format_instr(instr, names, ctx.pointer_sites, placed.covered, ctx.data_refs, ctx.operands))
+            lines.append(local.short.get(addr, names[addr]) + ":")
+            scope = local.owner.get(addr, addr)
+        line = ctx.overrides.get(addr) or format_instr(instr, names, ctx.pointer_sites, placed.covered, ctx.data_refs, ctx.operands)
+        target = code_target(instr)
+        if target in local.short and local.owner[target] == scope:
+            line = line.replace(names[target], local.short[target])
+        lines.append(line)
         pos = addr + instr.size
     if pos < end:
         lines.extend(data_lines(pos, end))
@@ -721,6 +744,7 @@ class Plan:
     asset_at: dict
     overrides: dict
     tables: object
+    local: LocalLabels = field(default_factory=LocalLabels)
 
 
 def _sound_lines(rom, sound, written):
@@ -728,13 +752,38 @@ def _sound_lines(rom, sound, written):
     return lines
 
 
-def _plan(rom, cm, symbols, assets, mark, structs=None):
+def _name_data(cm, symbols, placed, tables, labels, data_plan, pointer_plan, routines, names):
+    owners = sorted((set(routines) | placed.named) & placed.starts)
+    readers = {}
+    jumpers = {}
+    for instr in (i for bank in sorted(placed.by_bank) for i in placed.by_bank[bank]):
+        if instr.addr in data_plan:
+            target, base, _ = data_plan[instr.addr]
+            label = target if base is None else base
+        elif instr.addr in pointer_plan:
+            label = pointer_plan[instr.addr][0]
+        else:
+            continue
+        place = bisect_right(owners, instr.addr) - 1
+        owner = owners[place] if place >= 0 and owners[place] >> 16 == instr.addr >> 16 else None
+        users = jumpers if instr.mode == "absolute_x_indirect" else readers
+        users.setdefault(label, []).append(symbols.name_for(owner) if owner is not None else None)
+    sites = [(at, target) for at, (use, _, target, _) in tables.items.items() if isinstance(use, DataUse)]
+    sites += [(at, target) for at, (target, _) in cm.offset_words.items()]
+    sites += [(at, target) for at, (target, _) in cm.pointer_bytes.items()]
+    known = {a: symbols.rom[a] for a in labels if a in symbols.rom}
+    return plan_data_names(labels, known, readers, jumpers, sites, set(symbols.by_name) | set(names.values()))
+
+
+def _plan(rom, cm, symbols, assets, mark, structs=None, routines=None):
     written = Emitted()
     placed = _place(rom, cm, symbols)
     written.skipped = placed.skipped
     starts = placed.starts
     wanted = {a for a in cm.labels if a in starts} | placed.named
+    refs = {}
     for instr in (i for group in placed.by_bank.values() for i in group):
+        refs.setdefault(code_target(instr), []).append(instr.addr)
         if instr.mode in ("relative", "relative_long"):
             if instr.operand in starts:
                 wanted.add(instr.operand)
@@ -780,6 +829,10 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
     pointer_plan, pointer_labels = plan_data_pointers(rom, cm, placed, tables, assets, wanted)
     written.data_pointer_immediates = len(pointer_plan)
     names = {a: _label(symbols, a) for a in wanted}
+    local = LocalLabels()
+    if routines is not None:
+        local = plan_local_labels(wanted, routines, names, refs, symbols.rom)
+        names.update(local.full)
     table_lines = {}
     for at, (use, sz, target, mirror) in tables.items.items():
         if isinstance(use, DataUse):
@@ -796,8 +849,13 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
     offset_labels = {a for pair in cm.offset_words.values() for a in pair}
     data_targets = data_targets | data_table_targets | data_table_starts | pointer_labels | offset_labels
     data_targets = {a - 1 if a - 1 in cm.offset_words else a for a in data_targets}
+    cx4_labels = set(map(cm.cx4.address, cm.cx4.labels)) if cm.cx4 else set()
+    byte_targets = {t for t, _ in cm.pointer_bytes.values()} - cx4_labels
+    planned = {}
+    if routines is not None:
+        planned = _name_data(cm, symbols, placed, tables, data_targets | byte_targets, data_plan, pointer_plan, routines, names)
     data_names = data_label_names(
-        symbols, data_targets, indirect_only - data_table_targets - data_table_starts - pointer_labels - offset_labels
+        symbols, data_targets, indirect_only - data_table_targets - data_table_starts - pointer_labels - offset_labels, planned
     )
     for at, (use, sz, target, mirror) in tables.items.items():
         if isinstance(use, DataUse):
@@ -808,8 +866,7 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
         text = f"{_data_text(data_names, cm.offset_words, target)}-{data_names[origin]}"
         table_lines[at] = (2, f"dw {text}" if target >= origin else f"dw ({text})&$FFFF")
     written.offset_words = len(cm.offset_words)
-    cx4_labels = set(map(cm.cx4.address, cm.cx4.labels)) if cm.cx4 else set()
-    data_names.update(data_label_names(symbols, {t for t, _ in cm.pointer_bytes.values()} - cx4_labels, set()))
+    data_names.update(data_label_names(symbols, byte_targets, set(), planned))
     if len(rom) >= 0x8000 and HEADER_AT not in placed.covered and HEADER_AT not in tables.items:
         data_names[HEADER_AT] = "rom_header"
     if cm.cx4:
@@ -866,7 +923,7 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
     written.ram_defs = ram_defs
     written.hardware_defs = hardware_defs
     written.struct_defs = struct_defs
-    return Plan(written, placed, names, pointer_sites, table_lines, data_names, data_plan, asset_at, overrides, tables)
+    return Plan(written, placed, names, pointer_sites, table_lines, data_names, data_plan, asset_at, overrides, tables, local)
 
 
 def plan_mark(rom, cm, symbols, assets, at, label="m", structs=None):
@@ -916,11 +973,11 @@ def _block_edges(blocks, load_names):
     return edges
 
 
-def emit(rom, cm, symbols, out_dir, assets=(), mark=None, plan=None, structs=None, layout=()):
+def emit(rom, cm, symbols, out_dir, assets=(), mark=None, plan=None, structs=None, layout=(), routines=None):
     out_dir = str(out_dir)
     os.makedirs(out_dir, exist_ok=True)
     banks = len(rom) // 0x8000
-    plan = plan or _plan(rom, cm, symbols, assets, mark, structs)
+    plan = plan or _plan(rom, cm, symbols, assets, mark, structs, routines)
     written, placed, names, pointer_sites, table_lines = plan.written, plan.placed, plan.names, plan.pointer_sites, plan.table_lines
     data_names, data_plan, asset_at, overrides = plan.data_names, plan.data_plan, plan.asset_at, plan.overrides
     mark = written.mark
@@ -943,7 +1000,7 @@ def emit(rom, cm, symbols, out_dir, assets=(), mark=None, plan=None, structs=Non
     edges = _block_edges(blocks, load_names)
     if cm.cx4:
         edges.setdefault(cm.cx4.start, []).append("cx4_program:")
-    ctx = BankContext(rom, placed, names, pointer_sites, table_lines, data_names, data_refs, asset_at, overrides, mark if mark is not None and written.mark_error is None else None, written.operand_plan, edges)
+    ctx = BankContext(rom, placed, names, pointer_sites, table_lines, data_names, data_refs, asset_at, overrides, mark if mark is not None and written.mark_error is None else None, written.operand_plan, edges, plan.local)
     for piece in layout:
         if piece.bank >= banks:
             raise ValueError(f"layout piece {piece.path} is in bank ${piece.bank:02X}, past the end of the ROM")
