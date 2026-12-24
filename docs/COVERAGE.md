@@ -14,7 +14,7 @@
 | Raw jumps | 0 |
 | Raw indirect jumps | 0 |
 | Raw table words | 0 |
-| Raw data refs | 970 |
+| Raw data refs | 0 |
 | Tables skipped | 0 |
 | Unused hints | 0 |
 | Waiting for callers | 0 |

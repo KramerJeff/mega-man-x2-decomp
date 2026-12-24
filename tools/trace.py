@@ -76,6 +76,7 @@ class CodeMap:
     offset_words: dict = field(default_factory=dict)
     dropping_callees: set = field(default_factory=set)
     stale_calls: set = field(default_factory=set)
+    kept_callees: set = field(default_factory=set)
     ram_blocks: RamBlocks = field(default_factory=RamBlocks)
 
     def add_table(self, use):
@@ -210,6 +211,7 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
     pinned = {canonical(k): v for k, v in hints.flags.items()}
     ram_jumps = {canonical(a) for a in hints.ram_jumps}
     plp_flags = {canonical(k): v for k, v in hints.plp_flags.items()}
+    cm.kept_callees = {callee for callee, effect in returns.items() if effect == KEPT}
     flow = FlagFlow(cm, pinned, plp_flags, ram_jumps, call_targets, ENDS_PATH)
     flow.settled.update((callee, {effect}) for callee, effect in returns.items())
     inline_args = {canonical(k): v for k, v in hints.inline_args.items()}
@@ -846,8 +848,9 @@ def summarize_callee_db(cm, hints):
 def _summaries(cm, hints):
     forced = {canonical(a): b for a, b in hints.data_banks.items()}
     callee_set = _callee_set(cm)
-    summaries = {c: set() for c in callee_set}
-    pending = _Pending(callee_set)
+    kept = cm.kept_callees & callee_set
+    summaries = {c: {ENTRY_DB} if c in kept else set() for c in callee_set}
+    pending = _Pending(callee_set - kept)
     readers = {}
     while pending:
         callee = pending.pop_lowest()
@@ -866,7 +869,7 @@ def track_data_bank(cm, hints):
     flow = _Flow(cm.instrs, _meet)
     states, work, join = flow.states, flow.work, flow.join
 
-    for addr in cm.seeds:
+    for addr in cm.seeds | (forced.keys() & cm.instrs.keys()):
         join(addr, (None, (), None))
     while work:
         addr = work.pop()
@@ -1255,7 +1258,7 @@ def _summarize_regs(cm, tracker):
     callee_set = _callee_set(cm)
     summaries = {c: (True,) * width for c in callee_set}
     readers = {}
-    pending = _Pending(callee_set)
+    pending = _Pending(callee_set - cm.kept_callees)
     while pending:
         callee = pending.pop_lowest()
         if not any(summaries[callee]):
@@ -1278,7 +1281,7 @@ def _track_regs(cm, tracker):
     flow = _Flow(cm.instrs, tracker.meet)
     states, work, join = flow.states, flow.work, flow.join
 
-    for addr in cm.seeds:
+    for addr in cm.seeds | (tracker.forced.keys() & cm.instrs.keys()):
         join(addr, (tracker.unknown, (), None))
     while work:
         addr = work.pop()

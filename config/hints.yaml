@@ -16,6 +16,7 @@ returns:
   $00:815F: keep
   $00:816B: keep
   $00:8184: keep
+  $00:8832: keep
 plp_flags:
   $00:8153: [true, true]
 ram_jumps:
@@ -48,3 +49,19 @@ stale_calls:
 - $01:FC31
 - $01:FC34
 - $01:FC4C
+data_banks:
+  $00:81D7: 0x06
+  $00:931A: 0x06
+  $00:9371: 0x06
+  $00:AD38: 0x06
+  $00:B101: 0x06
+  $00:B25E: 0x06
+  $00:E6B3: 0x06
+direct_pages:
+- {at: $00:81D7, value: 0x0000}
+- {at: $00:931A, value: 0x0000}
+- {at: $00:9371, value: 0x0000}
+- {at: $00:AD38, value: 0x0000}
+- {at: $00:B101, value: 0x0000}
+- {at: $00:B25E, value: 0x0000}
+- {at: $00:E6B3, value: 0x0000}

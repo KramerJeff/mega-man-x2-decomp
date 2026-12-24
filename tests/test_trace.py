@@ -4,7 +4,7 @@ import tools.hints as hints_module
 import tools.trace as trace_module
 from tests.helpers import make_rom
 from tests.test_hints import write_project
-from tools.hints import CodePointer, CodePointerHalves, CodeTable, DataPointer, DataPointerPair, DataTable, load_hints
+from tools.hints import CodePointer, CodePointerHalves, CodeTable, DataPointer, DataPointerPair, DataTable, DirectPage, load_hints
 from tools.trace import CodeMap, Conflict, Entry, Hints, JumpTable, Stop, TableUse, trace
 
 
@@ -1978,3 +1978,25 @@ def test_stale_call_is_not_followed(tmp_path):
 def test_stale_call_hint_off_a_call_is_unused():
     cm = run({0x8000: b"\x60"}, Hints(stale_calls=[0x8000]))
     assert cm.unused_hints == [("stale_call", "$00:8000")]
+
+
+def test_forced_data_bank_starts_a_routine_nothing_calls_directly():
+    hints = Hints(code_pointers=[CodePointer(0x8001, 0, True, True)], data_banks={0x9000: 0x06})
+    cm = run({0x8000: b"\xEA\xA9\x00\x90\x60", 0x9000: b"\xEA\xEA\x60"}, hints, m8=False)
+    assert cm.data_bank[0x9001] == 0x06
+
+
+YIELD = {0x8000: b"\x20\x00\x90\xEA\x60", 0x9000: b"\x0B\x1B\x2B\x60"}
+
+
+def test_routine_that_switches_stacks_loses_the_data_bank_and_direct_page():
+    cm = run(YIELD, Hints(data_banks={0x8000: 0x06}, direct_pages=[DirectPage(0x8000, 0x0000, None)]))
+    assert cm.data_bank[0x8003] is None
+    assert cm.direct_page.get(0x8003) is None
+
+
+def test_kept_routine_keeps_the_data_bank_and_direct_page():
+    hints = Hints(returns={0x9000: (None, None)}, data_banks={0x8000: 0x06}, direct_pages=[DirectPage(0x8000, 0x0000, None)])
+    cm = run(YIELD, hints)
+    assert cm.data_bank[0x8003] == 0x06
+    assert cm.direct_page[0x8003] == 0
