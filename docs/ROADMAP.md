@@ -129,7 +129,9 @@ Result: all 3,051 instructions are asar macros, one per Cx4 instruction, and no 
 
 Exit: no Cx4 program byte is `db`.
 
-### Phase 5: typed data and relocation (2 to 3 days)
+### Phase 5: typed data and relocation (done 2026-12-23, without a full playthrough)
+
+Result: raw data refs 0. With an extra byte in every bank that has room, all 23 movies draw the same as on the original. The full playthrough movie does not exist yet (Phase 2), so pointers no movie reaches are found by reading the code, not by play. The emulator logs which ROM bytes each address came from, and those pointers are labels. Notes are in `docs/systems/data_formats.md`.
 
 1. Data bank tracking, data labels, `data_tables`, `record_pointers`, `offset_tables`.
 2. Stage data: layouts, screens, chunks, blocks, collision.

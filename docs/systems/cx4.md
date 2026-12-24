@@ -4,7 +4,7 @@ The Cx4 is a maths chip in the cartridge. Its program is in the ROM at `$02:8000
 
 ## How it becomes source
 
-`tools/cx4_decode.py` holds the instruction set. `tools/cx4_trace.py` follows the program from the entries in `cx4_programs` in `config/hints.yaml`. `tools/emit_cx4.py` writes one asar macro per instruction; the macros are in the generated `asm/cx4.asm`. Jump and page operands are labels. The 65816 side still holds the program address and start words as plain numbers.
+`tools/cx4_decode.py` holds the instruction set. `tools/cx4_trace.py` follows the program from the entries in `cx4_programs` in `config/hints.yaml`. `tools/emit_cx4.py` writes one asar macro per instruction; the macros are in the generated `asm/cx4.asm`. Jump and page operands are labels. On the 65816 side the program address is a label; the start words are plain numbers.
 
 ## Reading it
 
