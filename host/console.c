@@ -5,7 +5,6 @@
 
 #include "draw_lines.h"
 
-#define DMA_START 0x420Bu
 #define LOROM 1
 #define ROM_BYTES 0x180000u
 #define FULL_BYTES 0x200000u
@@ -37,6 +36,7 @@ void console_free(Console *console) {
 static void step_logged(Console *console) {
     facts_op(console->facts, console->snes->cpu);
     cpu_runOpcode(console->snes->cpu);
+    facts_op_done(console->facts, console->snes->cpu);
 }
 
 static void run_logged(Console *console) {
@@ -90,15 +90,14 @@ bool console_load(Console *console, uint8_t *data, uint32_t size) {
 
 static uint8_t read_logged(void *mem, uint32_t address) {
     Console *console = mem;
-    facts_read(console->facts, address);
-    return snes_cpuRead(console->snes, address);
+    uint8_t value = snes_cpuRead(console->snes, address);
+    facts_read(console->facts, address, value);
+    return value;
 }
 
 static void write_logged(void *mem, uint32_t address, uint8_t value) {
     Console *console = mem;
-    if ((address & 0x40FFFFu) == DMA_START) {
-        facts_dma(console->facts, console->snes->dma, value);
-    }
+    facts_store(console->facts, console->snes, address, value);
     snes_cpuWrite(console->snes, address, value);
 }
 

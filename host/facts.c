@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include "cx4.h"
+#include "origin.h"
 
 #define ROM_BYTES 0x180000u
 #define RAM_BYTES 0x20000u
@@ -13,6 +14,8 @@
 #define MAX_DPS 96u
 #define PAIR_SLOTS 0x40000u
 #define CHANNELS 8u
+#define DMA_START 0x420Bu
+#define HDMA_START 0x420Cu
 
 typedef struct {
     uint8_t dbs[MAX_DBS];
@@ -33,6 +36,7 @@ typedef struct {
 } Pairs;
 
 struct Facts {
+    Origin *origin;
     const uint8_t *rom;
     const uint8_t *ram;
     OpFacts *ops;
@@ -45,7 +49,7 @@ struct Facts {
     bool overflow;
 };
 
-static uint32_t place_of(uint32_t address) {
+uint32_t place_of(uint32_t address) {
     uint32_t bank = (address >> 16) & 0x7Fu;
     uint32_t low = address & 0xFFFFu;
     if (((address >> 16) & 0xFEu) == 0x7Eu) {
@@ -64,7 +68,7 @@ static uint32_t place_of(uint32_t address) {
     return offset < ROM_BYTES ? offset : NOWHERE;
 }
 
-static uint32_t address_of(uint32_t place) {
+uint32_t address_of(uint32_t place) {
     if (place >= ROM_BYTES) {
         return 0x7E0000u + place - ROM_BYTES;
     }
@@ -97,12 +101,13 @@ Facts *facts_new(const uint8_t *rom, const uint8_t *ram) {
     facts->ram = ram;
     facts->reader = NOWHERE;
     facts->jump_from = NOWHERE;
+    facts->origin = origin_new(ram);
     facts->ops = calloc(PLACES, sizeof(*facts->ops));
     facts->cx4 = calloc(0x200000u, 1u);
     facts->jumps.slots = calloc(PAIR_SLOTS, sizeof(uint64_t));
     facts->reads.slots = calloc(PLACES, sizeof(uint64_t));
     facts->transfers.slots = calloc(PAIR_SLOTS, sizeof(uint64_t));
-    if (!facts->ops || !facts->cx4 || !facts->jumps.slots || !facts->reads.slots || !facts->transfers.slots) {
+    if (!facts->origin || !facts->ops || !facts->cx4 || !facts->jumps.slots || !facts->reads.slots || !facts->transfers.slots) {
         facts_free(facts);
         return NULL;
     }
@@ -111,6 +116,7 @@ Facts *facts_new(const uint8_t *rom, const uint8_t *ram) {
 
 void facts_free(Facts *facts) {
     if (facts) {
+        origin_free(facts->origin);
         free(facts->ops);
         free(facts->cx4);
         free(facts->jumps.slots);
@@ -151,7 +157,12 @@ static void add_jump(Facts *facts, uint32_t place) {
     }
 }
 
+void facts_op_done(Facts *facts, const Cpu *cpu) {
+    origin_after(facts->origin, cpu);
+}
+
 void facts_op(Facts *facts, const Cpu *cpu) {
+    origin_before(facts->origin, cpu);
     if (cpu->intWanted || cpu->resetWanted || cpu->waiting || cpu->stopped) {
         facts->reader = NOWHERE;
         facts->jump_from = NOWHERE;
@@ -195,7 +206,8 @@ void facts_op(Facts *facts, const Cpu *cpu) {
     op->y_max = cpu->y > op->y_max ? cpu->y : op->y_max;
 }
 
-void facts_read(Facts *facts, uint32_t address) {
+void facts_read(Facts *facts, uint32_t address, uint8_t value) {
+    origin_read(facts->origin, address, value);
     if (facts->reader == NOWHERE) {
         return;
     }
@@ -206,7 +218,7 @@ void facts_read(Facts *facts, uint32_t address) {
     }
 }
 
-void facts_dma(Facts *facts, const Dma *dma, uint8_t channels) {
+static void note_transfers(Facts *facts, const Dma *dma, uint8_t channels) {
     for (uint32_t i = 0u; i < CHANNELS; i++) {
         const DmaChannel *channel = &dma->channel[i];
         uint32_t place = place_of(((uint32_t)channel->aBank << 16) | channel->aAdr);
@@ -214,6 +226,16 @@ void facts_dma(Facts *facts, const Dma *dma, uint8_t channels) {
             uint32_t size = channel->size ? channel->size : 0x10000u;
             add_pair(facts, &facts->transfers, place, ((channel->fixed ? 1u : size) << 8) | channel->bAdr);
         }
+    }
+}
+
+void facts_store(Facts *facts, const Snes *snes, uint32_t address, uint8_t value) {
+    origin_write(facts->origin, address, value, snes->ramAdr);
+    if ((address & 0x40FFFFu) == DMA_START) {
+        note_transfers(facts, snes->dma, value);
+        origin_dma(facts->origin, snes->dma, value, snes->ramAdr);
+    } else if ((address & 0x40FFFFu) == HDMA_START) {
+        origin_dma(facts->origin, NULL, value, 0u);
     }
 }
 
@@ -279,6 +301,6 @@ bool facts_write(const Facts *facts, const char *path) {
     }
     write_cx4(file, facts->cx4, CX4_SEEN_CODE, "cx4code");
     write_cx4(file, facts->cx4, CX4_SEEN_DATA, "cx4read");
-    bool ok = !ferror(file);
+    bool ok = origin_print(facts->origin, file) && !ferror(file);
     return fclose(file) == 0 && ok;
 }

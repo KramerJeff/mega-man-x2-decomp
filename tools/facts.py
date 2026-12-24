@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 
 @dataclass
@@ -23,6 +24,15 @@ class Op:
         self.y_max = max(self.y_max, other.y_max)
 
 
+class Pointer(NamedTuple):
+    kind: str
+    low: tuple
+    high: tuple
+    bank: tuple
+    user: int
+    target: int
+
+
 @dataclass
 class Facts:
     ops: dict = field(default_factory=dict)
@@ -31,6 +41,7 @@ class Facts:
     jumps: set = field(default_factory=set)
     cx4_code: set = field(default_factory=set)
     cx4_reads: set = field(default_factory=set)
+    pointers: set = field(default_factory=set)
 
     def add_op(self, address, op):
         if address in self.ops:
@@ -47,10 +58,24 @@ class Facts:
         self.jumps |= other.jumps
         self.cx4_code |= other.cx4_code
         self.cx4_reads |= other.cx4_reads
+        self.pointers |= other.pointers
 
 
 def _values(text):
     return {int(value, 16) for value in text.split(";")}
+
+
+def _leaves(text):
+    return () if text == "-" else tuple(int(value, 16) for value in text.split(";"))
+
+
+def _pointer(parts):
+    return Pointer(parts[0], *map(_leaves, parts[1:4]), int(parts[4], 16), int(parts[5], 16))
+
+
+def read_pointers(path):
+    with open(path, encoding="ascii") as file:
+        return {_pointer(line.split()[1:]) for line in file if line.startswith("ptr ")}
 
 
 def _span(parts):
@@ -73,6 +98,8 @@ def read_facts(path):
                 facts.dma.setdefault(int(parts[0], 16), set()).add((int(parts[1]), int(parts[2], 16)))
             elif kind == "jump":
                 facts.jumps.add((int(parts[0], 16), int(parts[1], 16)))
+            elif kind == "ptr":
+                facts.pointers.add(_pointer(parts))
             elif kind == "cx4code":
                 facts.cx4_code.update(_span(parts))
             elif kind == "cx4read":
