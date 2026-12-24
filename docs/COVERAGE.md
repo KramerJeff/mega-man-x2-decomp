@@ -4,7 +4,7 @@
 
 | Metric | Value |
 | --- | --- |
-| Code bytes | 236100 |
+| Code bytes | 239188 |
 | Inline data bytes | 0 |
 | Stops | 0 |
 | Conflicts | 0 |
@@ -19,26 +19,26 @@
 | Unused hints | 0 |
 | Waiting for callers | 0 |
 | Auto jump tables | 1064 |
-| Immediate candidates | 215 |
-| Table candidates | 853 |
+| Immediate candidates | 214 |
+| Table candidates | 850 |
 
 ## Code bytes by bank
 
 | Bank | Bytes |
 | --- | --- |
-| $00 | 29308 |
-| $01 | 30989 |
-| $02 | 18602 |
-| $03 | 29520 |
-| $04 | 22799 |
-| $05 | 3868 |
+| $00 | 31149 |
+| $01 | 31129 |
+| $02 | 18615 |
+| $03 | 29560 |
+| $04 | 23008 |
+| $05 | 3886 |
 | $06 | 12 |
-| $07 | 31021 |
-| $08 | 26938 |
+| $07 | 31153 |
+| $08 | 27510 |
 | $13 | 947 |
 | $15 | 2588 |
-| $29 | 20609 |
-| $2A | 17054 |
+| $29 | 20615 |
+| $2A | 17171 |
 | $2F | 1845 |
 
 ## Stops by reason
@@ -1347,7 +1347,6 @@
 | $2A:F737 | $2A:FFD0 | immediate | 4 |
 | $2A:F8D4 | $2A:FFD0 | immediate | 4 |
 | $2A:F90F | $2A:FFD0 | immediate | 4 |
-| $08:FB56 | $08:E0B8 | immediate | 3 |
 | $29:A20D | $29:D8E9 | immediate | 3 |
 | $29:A2EB | $29:DA05 | immediate | 3 |
 | $2A:E75F | $2A:FA80 | immediate | 3 |
@@ -1363,9 +1362,6 @@
 | $05:FCF5 | $05:AA2F | table | 64 |
 | $06:B94C | $06:FF00 | table | 64 |
 | $06:C272 | $06:FE00 | table | 64 |
-| $08:C5E8 | $08:FE0A | table | 64 |
-| $08:C5FB | $08:FE0D | table | 64 |
-| $08:E0A2 | $08:FE14 | table | 64 |
 | $0C:8053 | $0C:DC50 | table | 64 |
 | $0C:80B0 | $0C:9A63 | table | 64 |
 | $0C:8173 | $0C:D31A | table | 64 |
@@ -1409,6 +1405,9 @@
 | $13:DEA9 | $13:DB01 | table | 64 |
 | $14:875F | $14:FD01 | table | 64 |
 | $14:A949 | $14:FB00 | table | 64 |
+| $14:A959 | $14:FE00 | table | 64 |
+| $15:9433 | $15:FB00 | table | 64 |
+| $17:949D | $17:FB02 | table | 64 |
 
 ## File layout
 
