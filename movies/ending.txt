@@ -1,0 +1,123 @@
+wait 420
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+hold 1FAD 0C
+wait 98
+release
+poke 1FD1 20
+poke 1FD0 FF
+hold 1FBB 5C
+hold 1FBD 5C
+hold 1FBF 5C
+hold 1FC1 5C
+hold 1FC3 5C
+hold 1FC5 5C
+hold 1FC7 5C
+hold 1FC9 5C
+hold 09FF 20
+wait 182
+wait 120
+release
+poke 1FD6 00
+poke 1FD7 00
+poke 1FD8 00
+poke 1FAE 05
+poke 00D3 00
+poke 00D2 0A
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 349
+wait 1
+wait 14000

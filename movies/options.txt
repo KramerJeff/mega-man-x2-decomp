@@ -1,0 +1,89 @@
+wait 420
+press start 5
+wait 100
+press start 5
+wait 100
+press start 5
+wait 100
+wait 1
+press down 5
+wait 60
+press down 5
+wait 60
+press start 5
+wait 60
+wait 5
+wait 40
+wait 1
+press right 5
+wait 40
+wait 1
+press down 5
+wait 40
+wait 1
+press right 5
+wait 40
+wait 1
+press down 5
+wait 40
+wait 1
+press a 5
+wait 40
+wait 1
+press down 5
+wait 40
+wait 1
+press x 5
+wait 40
+wait 1
+press down 5
+wait 40
+wait 1
+press l 5
+wait 40
+wait 1
+press down 5
+wait 40
+wait 1
+press right 5
+wait 40
+wait 1
+press a 5
+wait 40
+wait 1
+press down 5
+wait 40
+wait 1
+press right 5
+wait 40
+wait 1
+press a 5
+wait 40
+wait 1
+press right 5
+wait 40
+wait 1
+press down 5
+wait 40
+wait 1
+press a 5
+wait 40
+wait 1
+press left 5
+wait 40
+wait 1
+press down 5
+wait 40
+wait 1
+press start 5
+wait 40
+wait 1
+press up 5
+wait 40
+wait 1
+press a 5
+wait 40
+wait 1
+press start 5
+wait 40
+wait 1

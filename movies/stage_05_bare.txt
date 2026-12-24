@@ -1,0 +1,171 @@
+wait 420
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+press start 5
+wait 55
+hold 1FAD 05
+wait 119
+release
+hold 09FF 10
+wait 210
+press r 3
+wait 3
+press y+right 2
+press right 2
+press y+right 2
+press right 2
+press y+right 1
+press x 17
+press y+up+right 2
+press up+right 2
+press y+up+right 2
+press up+right 2
+press y+up+right 2
+press up+right 2
+press y+up+right 2
+press up+right 2
+press y+up+right 2
+press r 3
+wait 3
+press y+left 2
+press left 2
+press y+left 2
+press left 2
+press y+left 2
+press left 2
+press y+left 2
+press y+up+right 2
+press up+right 2
+press y+up+right 2
+press up+right 2
+press y+up+right 2
+press up+right 2
+press y+up+right 2
+press up+right 2
+press y+up+right 2
+press up+right 1
+press up+right+a 4
+press b+up+right+a 36
+press y+up 48
+press up 1
+press y 2
+wait 2
+press y 2
+wait 2
+press y 2
+wait 2
+press y 2
+wait 2
+press y 2
+wait 2
+press b+y+right 2
+press b+right 2
+press b+y+right 2
+press b+right 2
+press b+y+right 2
+press right 2
+press y+right 2
+press right 2
+press y+right 2
+press right 2
+press y+right 2
+press right 2
+press y+right 2
+press right 2
+press y+right 2
+press right 2
+press y+right 2
+press right 2
+press y+right 2
+press right 2
+press right+a 4
+press b+right+a 17
+press y+up+right 54
+press up+right 1
+press y+up 37
+press up 1
+press y+right 70
+press right 1
+press y+right 2
+press right 2
+press y+right 2
+press right 2
+press y+right 1
+press right+a 4
+press b+right+a 26
+press up+right+a 4
+press b+up+right+a 12
+press l 3
+wait 3
+press y+left 2
+press left 2
+press y+left 2
+press left 2
+press y+left 2
+press left 2
+press y+left 2
+press left 2
+press y+left 2
+press left 2
+press y+left 2
+press left 2
+press y+left 2
+press left 2
+press b+left 9
+press left 5
+press b+left 9
+press left 5
+press b+left 9
+press left 5
+press b+left 9
+press left 5
+press b+left 9
+press left 5
+press b+right 9
+press right 5
+press b+right 9
+press right 5
+press b+right 9
+press right 5
+press b+right 9
+press right 5
+press b+right 9
+press right 5
+press b+right 9
+press right 5
+press b+right 9
+press right 5
+press b+right 9
+press right 5
+press b+left 9
+press left 5
+press b+left 9
+press left 5
+press left+a 4
+press b+left+a 12
+press left+a 4
+press b+left+a 6
+press y+up+left 2
+press up+left 2
+press y+up+left 2
+press up+left 2
+press y+up+left 2
+press up+left 2
+press y+up+left 2
+press up+left 2
+press y+up+left 2
+press up+left 2
