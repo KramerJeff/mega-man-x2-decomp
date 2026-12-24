@@ -373,7 +373,7 @@ def validate(rom, hints, cm, symbols=None):
         if instr is None:
             problems.append(_not_traced(at))
             continue
-        target = canonical((pointer.bank << 16) | instr.operand)
+        target = cm.ram_blocks.to_rom((pointer.bank << 16) | instr.operand)
         if instr.mode not in ("immediate_m", "immediate_x") or instr.size != 3:
             problems.append(
                 Problem("code_pointer_mismatch", at, f"{instr.mnemonic} {instr.mode} is not a 16-bit immediate load")
@@ -397,7 +397,7 @@ def validate(rom, hints, cm, symbols=None):
                 continue
             sites[part] = instr.operand
         if len(sites) == 2:
-            target = canonical((halves.bank << 16) | (sites["hi"] << 8) | sites["lo"])
+            target = cm.ram_blocks.to_rom((halves.bank << 16) | (sites["hi"] << 8) | sites["lo"])
             if target not in placed:
                 problems.append(
                     Problem(

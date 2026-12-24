@@ -7,7 +7,8 @@ from tools.extract_assets import Asset, extract
 from tools.opcodes import OPCODES
 from tools.rom import snes_to_pc
 from tools.symbols import Symbols
-from tools.hints import CodePointer, CodePointerHalves, CodeTable, DataPointer, DataPointerPair, DataTable, JumpTable, LongDataTable, RecordPointers
+from tools.validate_hints import validate
+from tools.hints import CodePointer, CodePointerHalves, CodeTable, DataPointer, DataPointerPair, DataTable, JumpTable, LongDataTable, RamCode, RecordPointers
 from tools.trace import CodeMap, Entry, Hints, TableUse, trace
 
 
@@ -2049,3 +2050,18 @@ def test_empty_table_entry_is_not_counted_as_raw(tmp_path):
     assert assemble(tmp_path / "main.asm") == rom
     assert "dw $0000" in (tmp_path / "bank_00.asm").read_text()
     assert written.raw_table_words == 0
+
+
+def test_code_pointers_into_ram_code_use_its_run_address(tmp_path):
+    rom = make_rom({0x8000: b"\xC2\x20\xA9\x00\x20\xE2\x20\xA9\x20\xA9\x01\x60", 0x9000: b"\x40\x40"})
+    hints = Hints(
+        ram_code=[RamCode(0x9000, 0x7E2000, 2)],
+        code_pointers=[CodePointer(0x8002, 0x7E, True, True)],
+        code_pointer_halves=[CodePointerHalves(0x8007, 0x8009, 0x7E, True, True)],
+    )
+    cm = trace(rom, [Entry(0x8000, True, True)], hints)
+    assert {0x9000, 0x9001} <= set(cm.instrs)
+    assert validate(rom, hints, cm) == []
+    emit(rom, cm, Symbols(), tmp_path)
+    assert assemble(tmp_path / "main.asm") == rom
+    assert "lda.w #code_009000" in (tmp_path / "bank_00.asm").read_text()

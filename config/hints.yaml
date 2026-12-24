@@ -3,6 +3,7 @@ ram_code:
 - {source: $06:8075, run: $00:1FEF, size: 12}
 - {source: $00:CCF2, run: $7E:2680, size: 0x14F}
 code_pointers:
+- {at: $00:8861, bank: 0x7E, m8: true, x8: true}
 - {at: $00:80A7, bank: 0x00, m8: true, x8: true}
 - {at: $00:AD28, bank: 0x00, m8: true, x8: true}
 - {at: $00:B0F1, bank: 0x00, m8: true, x8: true}
@@ -11,6 +12,7 @@ code_pointers:
 - {at: $07:821E, bank: 0x00, m8: true, x8: true}
 - {at: $2A:D8BB, bank: 0x00, m8: true, x8: true}
 code_pointer_halves:
+- {hi: $07:803A, lo: $07:8035, bank: 0x7E, m8: true, x8: true}
 - {hi: $00:9CDD, lo: $00:9CE0, bank: 0x00, m8: true, x8: true}
 - {hi: $01:E0D0, lo: $01:E0D3, bank: 0x00, m8: true, x8: true}
 - {hi: $00:8645, lo: $00:8648, bank: 0x00, m8: true, x8: true}
@@ -162,10 +164,6 @@ unused_code:
 - {addr: $07:DE20, m8: true, x8: true}
 - {addr: $07:F628, m8: true, x8: true}
 - {addr: $08:82CF, m8: true, x8: true}
-- {addr: $08:8468, m8: true, x8: true}
-- {addr: $08:84F4, m8: true, x8: true}
-- {addr: $08:851E, m8: true, x8: true}
-- {addr: $08:855B, m8: true, x8: true}
 - {addr: $08:B192, m8: true, x8: true}
 - {addr: $08:BA3E, m8: true, x8: true}
 - {addr: $08:C2A1, m8: true, x8: true}

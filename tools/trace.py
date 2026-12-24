@@ -406,7 +406,7 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
             pointer = pointers.get(addr)
             if pointer is not None and size == 3 and instr.mode in ("immediate_m", "immediate_x"):
                 used.add(("code_pointer", addr))
-                dest = canonical((pointer.bank << 16) | instr.operand)
+                dest = blocks.to_rom((pointer.bank << 16) | instr.operand)
                 cm.code_pointer_sites[addr] = dest
                 target(dest, addr, pointer.m8, pointer.x8)
 
@@ -456,7 +456,7 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
                 if hi is not None and lo is not None and (canonical(hint.hi), "done") not in half_values:
                     half_values[(canonical(hint.hi), "done")] = True
                     used.add(("code_pointer_halves", canonical(hint.hi)))
-                    dest = canonical((hint.bank << 16) | (hi[1] << 8) | lo[1])
+                    dest = blocks.to_rom((hint.bank << 16) | (hi[1] << 8) | lo[1])
                     cm.code_pointer_half_sites[hi[0]] = (dest, "hi")
                     cm.code_pointer_half_sites[lo[0]] = (dest, "lo")
                     target(dest, lo[0], hint.m8, hint.x8)
