@@ -6,10 +6,11 @@ from typing import NamedTuple
 from tools.cx4_trace import trace_cx4
 from tools.decode import decode, instr_size
 from tools.flag_flow import KEPT, FlagFlow, apply
-from tools.hints import CodePointer, CodeTable, Entry, HALF_LOADS, POINTER_MNEMONICS, Hints, JumpTable, expand_long_record_pointers, expand_record_pointers, load_hints, load_project_hints, parse_addr
+from tools.hints import CodePointer, CodeTable, DataPointer, DataPointerHalves, Entry, HALF_LOADS, POINTER_MNEMONICS, Hints, JumpTable, expand_long_record_pointers, expand_record_pointers, load_hints, load_project_hints, parse_addr
 from tools.offset_words import walk
 from tools.ram_code import RamBlocks
 from tools.rom import ROOT, canonical, fmt_addr, pc_or_none, snes_to_pc
+from tools.pointer_tables import walk_tables
 from tools.structs import common_struct, load_project_structs, slot_struct
 
 
@@ -63,6 +64,9 @@ class CodeMap:
     data_pointer_half_sites: dict = field(default_factory=dict)
     data_tables: list = field(default_factory=list)
     long_data_tables: list = field(default_factory=list)
+    pointer_words: dict = field(default_factory=dict)
+    pointer_bytes: dict = field(default_factory=dict)
+    distances: dict = field(default_factory=dict)
     data_bank: dict = field(default_factory=dict)
     indirect_targets: dict = field(default_factory=dict)
     seeds: set = field(default_factory=set)
@@ -210,6 +214,15 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
         data_half_sites[canonical(dh.hi)] = (dh, "hi")
         data_half_sites[canonical(dh.lo)] = (dh, "lo")
     data_half_values = {}
+    logged = hints.logged_pointers
+    for at, bank in logged.loads.items():
+        if at not in pointers and at not in pair_sites and at not in data_pointers:
+            data_pointers[at] = DataPointer(at, bank)
+    for (lo, hi), bank in logged.halves.items():
+        if not {lo, hi} & (half_sites.keys() | pair_sites.keys() | data_half_sites.keys()):
+            dh = DataPointerHalves(hi, lo, bank)
+            data_half_sites[hi] = (dh, "hi")
+            data_half_sites[lo] = (dh, "lo")
     returns = {canonical(k): v for k, v in hints.returns.items()}
     stale_calls = cm.stale_calls = {canonical(a) for a in hints.stale_calls}
     pinned = {canonical(k): v for k, v in hints.flags.items()}
@@ -279,6 +292,20 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
             if target(canonical(dest), canonical(ct.table), ct.m8, ct.x8):
                 dests.append(canonical(dest))
         cm.code_table_spans.append((canonical(ct.table), canonical(ct.table) + last, dests))
+
+    for split in hints.pointer_bytes:
+        lo, hi = canonical(split.lo), canonical(split.hi)
+        dest = split.bank << 16 | rom[snes_to_pc(hi)] << 8 | rom[snes_to_pc(lo)]
+        cm.pointer_bytes.update({lo: (dest, 0), hi: (dest, 8)})
+    walked = walk_tables(rom, hints.pointer_tables)
+    cm.pointer_bytes.update(walked.split)
+    cm.distances = walked.distances
+    logged_words = [(at, 3 if bank is None else 2, bank) for at, bank in walked.sites.items()]
+    logged_words += [(at, 3, None) for at in logged.longs] + [(at, 2, bank) for at, bank in logged.words.items()]
+    for at, size, bank in logged_words:
+        if not table_bytes.intersection(range(at, at + size)):
+            cm.pointer_words[at] = bank
+            table_bytes.update(range(at, at + size))
 
     while work or flow.waiting or unused_code:
         if not work and not flow.waiting:

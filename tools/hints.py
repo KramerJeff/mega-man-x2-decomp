@@ -6,6 +6,8 @@ import yaml
 from tools.flag_flow import KEPT
 from tools.offset_words import FORMS
 from tools.rom import canonical, fmt_addr, is_rom_address, parse_snes_addr, pc_or_none
+from tools.logged_pointers import LoggedPointers, load_pointers
+from tools.pointer_tables import FORMS as POINTER_FORMS, TABLES as POINTER_LISTS
 from tools.structs import SNAKE_CASE, load_project_structs
 
 
@@ -112,6 +114,22 @@ class OffsetTable:
 
 
 @dataclass
+class PointerTable:
+    at: list
+    form: str
+    to: str | None = None
+    bank: int | None = None
+    count: int | None = None
+
+
+@dataclass
+class PointerBytes:
+    lo: int
+    hi: int
+    bank: int
+
+
+@dataclass
 class DirectPage:
     at: int
     value: int | None
@@ -173,6 +191,9 @@ class Hints:
     flags: dict = field(default_factory=dict)
     stale_calls: list = field(default_factory=list)
     unused_code: list = field(default_factory=list)
+    pointer_tables: list = field(default_factory=list)
+    pointer_bytes: list = field(default_factory=list)
+    logged_pointers: LoggedPointers = field(default_factory=LoggedPointers)
     cx4_programs: list = field(default_factory=list)
 
 
@@ -188,7 +209,7 @@ def parse_addr(value):
     return int(text, 0)
 
 
-SECTIONS = {f.name for f in fields(Hints)}
+SECTIONS = {f.name for f in fields(Hints)} - {"logged_pointers"}
 
 ITEM_KEYS = {
     "jump_tables": ("at", "table", "count", "bank"),
@@ -203,6 +224,8 @@ ITEM_KEYS = {
     "data_pointer_halves": ("hi", "lo", "bank"),
     "code_tables": ("table", "count", "bank", "m8", "x8"),
     "offset_tables": ("base", "end", "note"),
+    "pointer_tables": ("at", "form"),
+    "pointer_bytes": ("lo", "hi", "bank"),
     "long_data_tables": ("table", "count"),
     "direct_pages": ("at",),
     "index_registers": ("at", "reg", "struct"),
@@ -212,6 +235,7 @@ ITEM_KEYS = {
 }
 OPTIONAL_KEYS = {
     "offset_tables": ("form",),
+    "pointer_tables": ("to", "bank", "count"),
     "code_tables": ("stride", "long"),
     "record_pointers": ("bank", "count", "end", "end_byte", "long"),
     "direct_pages": ("value", "struct"),
@@ -317,6 +341,23 @@ def _offset_table(where, o):
     if form is not None and form not in FORMS:
         raise ValueError(f"{where}: form {form!r} is not one of {', '.join(sorted(FORMS))}")
     return OffsetTable(base, end, note, form)
+
+
+def _listed(value):
+    return value if isinstance(value, list) else [value]
+
+
+def _pointer_table(where, item):
+    form, to = item["form"], item.get("to")
+    if form not in POINTER_FORMS:
+        raise ValueError(f"{where}: form {form!r} is not one of {', '.join(sorted(POINTER_FORMS))}")
+    if to is not None and (form not in POINTER_LISTS or to not in POINTER_FORMS):
+        raise ValueError(f"{where}: {form} cannot lead to {to!r}")
+    return PointerTable(
+        [_addr(where, "at", at) for at in _listed(item["at"])], form, to,
+        _bounded(where, "bank", item["bank"], 0x7F) if "bank" in item else None,
+        _positive(where, item, "count") if "count" in item else None,
+    )
 
 
 def _direct_page(where, d):
@@ -603,8 +644,9 @@ def load_hints(path):
     ]
     record_pointers = [_record_pointers(where, r) for where, r in _items(raw, "record_pointers")]
     data_pointers = [
-        DataPointer(_addr(where, "at", p["at"]), _addr(where, "bank", p["bank"]))
+        DataPointer(_addr(where, "at", at), _addr(where, "bank", p["bank"]))
         for where, p in _items(raw, "data_pointers")
+        for at in _listed(p["at"])
     ]
     data_pointer_pairs = [
         DataPointerPair(_addr(where, "lo", p["lo"]), _addr(where, "bank_at", p["bank_at"]), _addr(where, "bank", p["bank"]))
@@ -616,6 +658,11 @@ def load_hints(path):
     ]
     offset_tables = [_offset_table(where, o) for where, o in _items(raw, "offset_tables")]
     check_offset_overlaps(offset_tables)
+    pointer_bytes = [
+        PointerBytes(_addr(where, "lo", b["lo"]), _addr(where, "hi", b["hi"]), _bounded(where, "bank", b["bank"], 0x7F))
+        for where, b in _items(raw, "pointer_bytes")
+    ]
+    pointer_tables = [_pointer_table(where, item) for where, item in _items(raw, "pointer_tables")]
     direct_pages = [_direct_page(where, d) for where, d in _items(raw, "direct_pages")]
     index_registers = [_index_register(where, i) for where, i in _items(raw, "index_registers")]
     seen_index = set()
@@ -691,6 +738,8 @@ def load_hints(path):
         data_pointer_pairs=data_pointer_pairs,
         data_pointer_halves=data_pointer_halves,
         offset_tables=offset_tables,
+        pointer_tables=pointer_tables,
+        pointer_bytes=pointer_bytes,
         long_data_tables=long_data_tables,
         direct_pages=direct_pages,
         index_registers=index_registers,
@@ -719,6 +768,7 @@ SITE_FIELDS = {
     "data_pointers": ("at",),
     "data_pointer_pairs": ("lo", "bank_at"),
     "data_pointer_halves": ("hi", "lo"),
+    "pointer_bytes": ("hi", "lo"),
     "direct_pages": ("at",),
     "indexed_bases": ("at",),
     "ram_code": ("source",),
@@ -754,6 +804,8 @@ def merge_hints(first, second, first_name="hints.yaml", second_name="hints_gener
     check_ram_code_overlaps(first.ram_code + second.ram_code)
     merged = {}
     for f in fields(Hints):
+        if f.name == "logged_pointers":
+            continue
         ours, theirs = getattr(first, f.name), getattr(second, f.name)
         merged[f.name] = {**ours, **theirs} if isinstance(ours, dict) else ours + theirs
     return Hints(**merged)
@@ -763,6 +815,9 @@ def load_project_hints(root):
     main = load_hints(os.path.join(root, "config", "hints.yaml"))
     generated = os.path.join(root, "config", "hints_generated.yaml")
     hints = merge_hints(main, load_hints(generated)) if os.path.exists(generated) else main
+    logged = os.path.join(root, "config", "logged_pointers.txt")
+    if os.path.exists(logged):
+        hints.logged_pointers = load_pointers(logged)
     structs = load_project_structs(root)
     check_direct_page_structs(hints, structs)
     check_index_register_structs(hints, structs)

@@ -2,7 +2,7 @@ import pytest
 
 import tools.hints as hints_module
 from tests.helpers import make_rom
-from tools.hints import CodeTable, Cx4Program, load_hints
+from tools.hints import CodeTable, Cx4Program, DataPointer, load_hints
 
 
 def write(tmp_path, text):
@@ -758,3 +758,10 @@ def test_cx4_entry_must_be_a_word_of_the_program(tmp_path, entry):
     path.write_text(f"cx4_programs:\n- {{at: $02:8000, words: 0x100, entries: [{entry}]}}\n")
     with pytest.raises(ValueError, match="cx4_programs"):
         load_hints(str(path))
+
+
+def test_data_pointers_can_share_a_bank(tmp_path):
+    path = tmp_path / "hints.yaml"
+    path.write_text("data_pointers:\n- {at: [$01:8000, $01:8010], bank: 0x06}\n- {at: $01:8020, bank: 0x05}\n")
+    found = load_hints(str(path)).data_pointers
+    assert found == [DataPointer(0x018000, 6), DataPointer(0x018010, 6), DataPointer(0x018020, 5)]

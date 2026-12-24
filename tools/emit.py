@@ -430,14 +430,16 @@ def _select_data_tables(rom, cm, placed, tables):
     starts = set()
     covered = {b: at for at, (_, sz, _, _) in tables.items.items() for b in range(at, at + sz)}
     declared = {}
+    lone = len(cm.data_tables) + len(cm.long_data_tables)
     declared_tables = [(dt.table, dt.count, 2, dt.bank) for dt in cm.data_tables]
     declared_tables += [(lt.table, lt.count, 3, None) for lt in cm.long_data_tables]
+    declared_tables += [(at, 1, 3 if bank is None else 2, bank) for at, bank in cm.pointer_words.items()]
     for raw_table, count, size, _ in declared_tables:
         first = canonical(raw_table)
         for b in range(first, first + size * count):
             declared.setdefault(b, first)
     declared_starts = set(declared.values())
-    for raw_table, count, size, bank in declared_tables:
+    for number, (raw_table, count, size, bank) in enumerate(declared_tables):
         table = canonical(raw_table)
         tpc = snes_to_pc(table)
         span = range(table, table + size * count)
@@ -462,7 +464,8 @@ def _select_data_tables(rom, cm, placed, tables):
             continue
         tables.written += 1
         use = DataUse(table, count, bank if bank is not None else table >> 16, bank is None, size)
-        starts.add(table)
+        if number < lone:
+            starts.add(table)
         for i, (target, mirror) in enumerate(zip(found, mirrors)):
             at = table + size * i
             covered.update((b, at) for b in range(at, at + size))
@@ -741,6 +744,9 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
                     written.raw_jumps += 1
     tables = _select_tables(rom, cm, placed)
     data_table_targets, data_table_starts = _select_data_tables(rom, cm, placed, tables)
+    for at, target in cm.distances.items():
+        tables.items[at] = (DataUse(at, 1, at >> 16, True, 3), 3, target, 0)
+        data_table_targets.add(target)
     written.data_table_words = tables.data_words
     written.long_data_table_words = tables.long_words
     written.tables_written = tables.written
@@ -795,6 +801,8 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
         text = f"{_data_text(data_names, cm.offset_words, target)}-{data_names[origin]}"
         table_lines[at] = (2, f"dw {text}" if target >= origin else f"dw ({text})&$FFFF")
     written.offset_words = len(cm.offset_words)
+    cx4_labels = set(map(cm.cx4.address, cm.cx4.labels)) if cm.cx4 else set()
+    data_names.update(data_label_names(symbols, {t for t, _ in cm.pointer_bytes.values()} - cx4_labels, set()))
     if len(rom) >= 0x8000 and HEADER_AT not in placed.covered and HEADER_AT not in tables.items:
         data_names[HEADER_AT] = "rom_header"
     if cm.cx4:
@@ -803,6 +811,13 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
         emit_cx4.check_clear(cm.cx4, placed.covered, table_lines, data_names)
         table_lines.update(cx4_lines)
         data_names.update(cx4_names)
+    for at, target in cm.distances.items():
+        table_lines[at] = (3, f"dl {data_names[target]}-${at >> 16:02X}8000")
+    for at, (target, shift) in cm.pointer_bytes.items():
+        if at in table_lines or at in placed.covered:
+            raise ValueError(f"pointer byte at {fmt_addr(at)} overlaps a table or code")
+        name = data_names[target]
+        table_lines[at] = (1, f"db ({name}>>{shift})&$FF" if shift else f"db {name}&$FF")
     written.data_labels = len(data_names)
     emitted_names = set(names.values()) | set(data_names.values())
     written.unplaced = sum(1 for name in set(symbols.rom.values()) if name not in emitted_names)

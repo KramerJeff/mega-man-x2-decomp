@@ -193,3 +193,77 @@ cx4_programs:
     $02:9C10, $02:9C18, $02:9C20, $02:9C28, $02:9C30, $02:9C38, $02:9C40, $02:9C48,
     $02:9C50, $02:9C58, $02:9C60, $02:9C68, $02:9C70, $02:9C78, $02:9C80, $02:9CA8,
     $02:9CB8, $02:9D12]
+pointer_tables:
+- {at: $0D:8000, form: longs, to: longs}
+- {at: $2F:A000, form: longs}
+- {at: $05:8000, form: words, to: palette_script}
+- {at: $06:817A, form: words, to: palette_list}
+- {at: $06:9DD1, form: level_palettes}
+- {at: $06:9664, form: words, to: tile_loads}
+- {at: $06:BB35, form: words, bank: 0x05, count: 8, to: tile_sets}
+- at: [$05:9609, $05:9B46, $05:9BFC, $05:9CC1, $05:9C58, $05:9D28, $05:9D7A, $05:9F2E, $05:9F83, $05:9FBE, $05:9FEF, $05:A068, $05:A0B1, $05:A139, $05:A1AA, $05:A1C8, $05:A35E, $05:A387, $05:A3B0, $05:A44B, $05:A49C, $05:A4B1, $05:A4C1, $05:A4C9, $05:A4D1, $05:A4D9, $05:A523, $05:A548, $05:A568, $05:A5CB, $05:A664, $05:A6D9]
+  form: tile_sets
+- {at: [$06:8888, $06:88F7, $06:8966, $06:89D5, $06:8A44, $06:8AB3, $06:8B22, $06:8B91, $06:8C00], form: longs, count: 37}
+- {at: $06:8C6F, form: words}
+- {at: $06:8745, form: words, bank: 0x0C, count: 3}
+- {at: $06:9BAB, form: words, count: 16}
+- {at: $06:9CE2, form: words}
+- {at: $06:A423, form: words}
+- {at: $06:C2D8, form: words}
+- {at: $06:C541, form: words}
+- {at: $06:D7CF, form: words, bank: 0x05, count: 4, to: tile_sets}
+- {at: $06:DE88, form: words, count: 3}
+- {at: $08:85DD, form: words, count: 1}
+- {at: $06:DBA2, form: words}
+- {at: $06:DE1E, form: words}
+- {at: $06:DCA8, form: words, bank: 0x05, count: 4}
+- {at: $06:F831, form: words}
+- {at: $04:DE3E, form: words}
+- {at: $02:EBE9, form: words, count: 12, to: words}
+- {at: $02:EC01, form: words, count: 1}
+- {at: $27:D800, form: words}
+- {at: $29:D3D1, form: words}
+- {at: $06:9982, form: words, bank: 0x05, count: 5}
+- {at: $09:8000, form: sound_streams}
+- {at: $06:998C, form: words}
+- {at: $06:B84F, form: words}
+- {at: $06:C387, form: words}
+- {at: $06:DE5C, form: words}
+- {at: $06:E2E2, form: words}
+- {at: $28:E000, form: wireframes, count: 5}
+record_pointers:
+- {start: $06:FA01, stride: 5, offset: 0, count: 165, long: true}
+- {start: $06:CC58, stride: 8, offset: 2, bank: 0x06, count: 8}
+data_pointer_halves:
+- {hi: $00:80E4, lo: $00:80DF, bank: 0x02}
+pointer_bytes:
+- {lo: $06:A30D, hi: $06:A310, bank: 0x02}
+data_pointers:
+- {at: [$01:87AF, $01:8C5D, $01:9210, $01:93F9, $01:95D0, $01:988D, $01:9CA8, $01:9D2F, $01:9D57, $01:9DA3, $01:A042, $01:A1CA], bank: 0x06}
+- {at: [$01:A58C, $01:A679, $01:A70F, $01:A956, $01:A9E1, $01:AA3C, $01:AE53, $01:B20A, $01:B75C, $01:B7B5, $01:B847, $01:BC40], bank: 0x06}
+- {at: [$01:BE15, $01:BF77, $01:C0B6, $01:C244, $01:C415, $01:C576, $01:C6A3, $01:C799, $01:C7EC, $01:C91A, $01:CB19, $01:CB32], bank: 0x06}
+- {at: [$01:CED6, $01:CEFE, $01:CF4A, $01:D0A5, $01:D13B, $01:D3F3, $01:D454, $01:D45D, $01:DA8F, $01:DC84, $01:DC8B, $01:DFBA], bank: 0x06}
+- {at: [$01:E194, $01:E19D, $01:E242, $01:E24B, $01:E37F, $01:E551, $02:A057, $02:A419, $02:A481, $02:A8BA, $02:B087, $02:B3BF], bank: 0x06}
+- {at: [$02:B5E1, $02:B886, $02:BEFB, $02:C052, $02:C19A, $02:C891, $02:CB43, $02:CBD8, $02:CC09, $02:CC31, $02:CCEE, $02:D159], bank: 0x06}
+- {at: [$02:D7A1, $02:D82A, $02:D9FA, $02:DB45, $02:DC5B, $02:DD6E, $02:DD97, $02:DDBE, $02:DF9A, $02:E114, $03:8068, $03:87A5], bank: 0x06}
+- {at: [$03:8D3A, $03:97CA, $03:998E, $03:99D1, $03:9E5F, $03:A14B, $03:A297, $03:A2C9, $03:A2FC, $03:A356, $03:A389, $03:A3BC], bank: 0x06}
+- {at: [$03:AB02, $03:B003, $03:B71A, $03:B8CE, $03:BA42, $03:BA79, $03:BA85, $03:BB09, $03:BB15, $03:BC22, $03:BD00, $03:BD62], bank: 0x06}
+- {at: [$03:BEAA, $03:BEF5, $03:CD9A, $03:D161, $03:D297, $03:D2AC, $03:D33A, $03:D365, $03:D636, $03:D6E9, $03:D79A, $03:D8B3], bank: 0x06}
+- {at: [$03:DA8B, $03:DCC7, $03:DDF5, $03:DF83, $03:E051, $03:E078, $03:E0EE, $03:E392, $03:E4CB, $03:E60B, $03:E6B3, $03:E78F], bank: 0x06}
+- {at: [$04:8365, $04:8A0C, $04:8B75, $04:8E17, $04:8ED7, $04:8FB6, $04:9771, $04:97DE, $04:97F2, $04:9AE7, $04:9D88, $04:A021], bank: 0x06}
+- {at: [$04:A09F, $04:A359, $04:A4AD, $04:A51D, $04:A6A0, $04:AA42, $04:AC2A, $04:B845, $04:BD0D, $04:BD26, $04:C570, $04:C957], bank: 0x06}
+- {at: [$04:CC45, $04:CF06, $04:D060, $04:D685, $07:84DC, $07:898B, $07:8CA5, $07:90DC, $07:A55A, $07:AAEA, $07:B455, $07:B5EA], bank: 0x06}
+- {at: [$07:B5F1, $07:B612, $07:BE93, $07:C16E, $07:C3CD, $07:C41B, $07:C451, $07:C4B7, $07:C502, $07:C536, $07:C56D, $07:C5E3], bank: 0x06}
+- {at: [$07:C67D, $07:C6D3, $07:C70C, $07:C84E, $07:CB4B, $07:CB53, $07:CB5F, $07:D0F2, $07:D546, $07:D6F7, $07:DE22, $07:DE2D], bank: 0x06}
+- {at: [$07:E329, $07:E62B, $07:E714, $07:E7D9, $07:E923, $07:EBFC, $07:EDA9, $07:EE23, $07:EEA2, $07:EF14, $07:EF84, $07:F08A], bank: 0x06}
+- {at: [$07:F574, $07:FC62, $08:9EF8, $08:9F04, $08:9FB1, $08:A03B, $08:A047, $08:A0EB, $08:A0F7, $08:A3BA, $08:A3CD, $08:A45A], bank: 0x06}
+- {at: [$08:A46D, $08:AD9F, $08:E5BB, $08:E637, $08:E648, $08:E7E8, $08:EAF4, $08:EB5C, $08:EC3C, $08:ED0E, $08:ED8B, $08:EDB5], bank: 0x06}
+- {at: [$08:EDF1, $08:EED0, $08:EFEC, $08:F6ED, $08:FB56, $08:FC7B, $15:F0D6, $15:FA4A, $29:8975, $29:8A39, $29:8B42, $29:8B4F], bank: 0x06}
+- {at: [$29:8D0E, $29:8F3D, $29:8F63, $29:8FE8, $29:936F, $29:9B28, $29:9F03, $29:9F93, $29:A03A, $29:A0C1, $29:A0CC, $29:A0D7], bank: 0x06}
+- {at: [$29:A20D, $29:A258, $29:A2EB, $29:A8CE, $29:AB18, $29:B5DA, $29:BB5E, $29:BE04, $29:BF24, $29:BF45, $29:BF5F, $29:C8DB], bank: 0x06}
+- {at: [$29:C993, $29:CCA7, $29:CD86, $2A:C231, $2A:C35D, $2A:C6F1, $2A:CE50, $2A:CEA3, $2A:E75A, $2A:E7D9, $2A:E831, $2A:E888], bank: 0x06}
+- {at: [$2A:E8FC, $2A:EC6D, $2A:ED3A, $2A:EDB6, $2A:EEDE, $2A:EF05], bank: 0x06}
+- {at: [$01:8129, $01:81AC, $01:9215, $01:95D5, $01:9892, $01:A047, $01:A1E3, $01:A591, $01:A714, $02:B08C, $03:AAFD, $03:B715], bank: 0x05}
+- {at: [$03:E30A, $03:E38D, $03:E4C6, $03:E6AE, $04:8A07, $04:ABC4, $07:84D7, $07:8986, $07:BE71, $07:BE7B, $07:E43E, $08:ADA4], bank: 0x05}
+- {at: [$08:B127, $08:B3FB, $08:E5C0, $08:F192, $08:F302, $08:FB51, $08:FC76, $29:9374, $29:9B2D, $29:B410, $29:B5D5, $2A:AF06], bank: 0x05}
+- {at: [$2A:AF0E, $2A:AF68, $2A:C236, $2A:C362], bank: 0x05}
