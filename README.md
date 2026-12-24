@@ -9,7 +9,7 @@ You need your own legally obtained ROM. This repo contains no game code or data.
 
 ## Status
 
-Phases 1 and 3 to 6 of 9 done (2026-12-23). All of the game's 65816 code is traced from the vectors and checked against logs of the real game. The Cx4 chip's program is source too. Pointers in the data are labels, so data can move: with a byte added to every bank that has room, all 23 test movies play the same. The sound driver is source, and every pointer in the songs and effects is a label. The ROM rebuilds byte for byte. Phase 2 still lacks a full playthrough movie and the comparison with the recomp's list.
+Phases 1 and 3 to 7 of 9 done (2026-12-23). All 6,216 routines and all data labels have names, the code is split into 365 files by system, and `docs/systems/` describes them. All of the game's 65816 code is traced from the vectors and checked against logs of the real game. The Cx4 chip's program is source too. Pointers in the data are labels, so data can move: with a byte added to every bank that has room, all 23 test movies play the same. The sound driver is source, and every pointer in the songs and effects is a label. The ROM rebuilds byte for byte. Phase 2 still lacks a full playthrough movie and the comparison with the recomp's list.
 
 ## Setup
 

@@ -222,3 +222,12 @@ def test_rename_parent_field_updates_drop_lists(tmp_path):
     (tmp_path / "config" / "structs.yaml").write_text(text)
     rename([("OBJ_STATE_B", "OBJ_MODE_B")], root)
     assert "drop: [OBJ_MODE_B]" in (tmp_path / "config" / "structs.yaml").read_text()
+
+
+def test_a_one_word_name_changes_in_docs_only_inside_backticks(tmp_path):
+    root = build(tmp_path)
+    (tmp_path / "symbols" / "rom.txt").write_text("door = $00:8000\n")
+    doc = tmp_path / "docs" / "x.md"
+    doc.write_text("The door opens. `door` and `jsl door` run it. A door closes.\n")
+    rename([("door", "update_door")], root)
+    assert doc.read_text() == "The door opens. `update_door` and `jsl update_door` run it. A door closes.\n"

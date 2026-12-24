@@ -5,7 +5,7 @@ from functools import cached_property
 
 from tools import emit_cx4
 from tools.cx4_decode import macro_lines
-from tools.data_names import plan_data_names
+from tools.data_names import plan_data_names, stored_in
 from tools.sound import SWAP, sound_lines
 from tools.emit_data import (
     ABSOLUTE_DATA_MODES,
@@ -752,10 +752,12 @@ def _sound_lines(rom, sound, written):
     return lines
 
 
-def _name_data(cm, symbols, placed, tables, labels, data_plan, pointer_plan, routines, names):
+def _name_data(cm, symbols, structs, placed, tables, labels, data_plan, pointer_plan, routines, names, parts):
     owners = sorted((set(routines) | placed.named) & placed.starts)
     readers = {}
     jumpers = {}
+    words = {}
+    operands = _plan_operands(cm, symbols, structs, placed, data_plan, {}, Emitted())[0]
     for instr in (i for bank in sorted(placed.by_bank) for i in placed.by_bank[bank]):
         if instr.addr in data_plan:
             target, base, _ = data_plan[instr.addr]
@@ -768,11 +770,14 @@ def _name_data(cm, symbols, placed, tables, labels, data_plan, pointer_plan, rou
         owner = owners[place] if place >= 0 and owners[place] >> 16 == instr.addr >> 16 else None
         users = jumpers if instr.mode == "absolute_x_indirect" else readers
         users.setdefault(label, []).append(symbols.name_for(owner) if owner is not None else None)
+        word = stored_in(instr, cm.instrs, operands)
+        if word:
+            words.setdefault(label, word)
     sites = [(at, target) for at, (use, _, target, _) in tables.items.items() if isinstance(use, DataUse)]
     sites += [(at, target) for at, (target, _) in cm.offset_words.items()]
     sites += [(at, target) for at, (target, _) in cm.pointer_bytes.items()]
     known = {a: symbols.rom[a] for a in labels if a in symbols.rom}
-    return plan_data_names(labels, known, readers, jumpers, sites, set(symbols.by_name) | set(names.values()))
+    return plan_data_names(labels, known, readers, jumpers, sites, set(symbols.by_name) | set(names.values()), words, parts)
 
 
 def _plan(rom, cm, symbols, assets, mark, structs=None, routines=None):
@@ -853,7 +858,7 @@ def _plan(rom, cm, symbols, assets, mark, structs=None, routines=None):
     byte_targets = {t for t, _ in cm.pointer_bytes.values()} - cx4_labels
     planned = {}
     if routines is not None:
-        planned = _name_data(cm, symbols, placed, tables, data_targets | byte_targets, data_plan, pointer_plan, routines, names)
+        planned = _name_data(cm, symbols, structs or {}, placed, tables, data_targets | byte_targets, data_plan, pointer_plan, routines, names, data_table_starts)
     data_names = data_label_names(
         symbols, data_targets, indirect_only - data_table_targets - data_table_starts - pointer_labels - offset_labels, planned
     )
@@ -878,6 +883,10 @@ def _plan(rom, cm, symbols, assets, mark, structs=None, routines=None):
     if cm.sound:
         for start, line in _sound_lines(rom, cm.sound, written).items():
             table_lines[start] = line
+    if routines is not None:
+        for addr, name in symbols.rom.items():
+            if addr not in placed.covered and addr not in names and addr not in tables.items:
+                data_names.setdefault(addr, name)
     for at, target in cm.distances.items():
         table_lines[at] = (3, f"dl {data_names[target]}-${at >> 16:02X}8000")
     for at, (target, shift) in cm.pointer_bytes.items():

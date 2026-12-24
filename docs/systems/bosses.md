@@ -99,7 +99,7 @@ The crystal flies, breaks on terrain, or traps the player (`$1F55` raised). In t
 
 ## Raider Killer (enemy 33, stage 5)
 
-- **Raider Killer** (enemy 33). Before the fight it plays `boss_scanner` `$1F59` times and changes its palette each time. Level 0 and 1 choose jump slash or slash; level 2 adds the plain jump; level 3 adds the wave, which it also uses once when the player is charging. `$34` slashes left, `$36` low or high slash, `$37` hit flash, `$38` wave shot alive.
+- **Raider Killer** (enemy 33). Before the fight it plays `update_boss_scanner` `$1F59` times and changes its palette each time. Level 0 and 1 choose jump slash or slash; level 2 adds the plain jump; level 3 adds the wave, which it also uses once when the player is charging. `$34` slashes left, `$36` low or high slash, `$37` hit flash, `$38` wave shot alive.
   - The wave is drawn on layer 3, with an invisible object for its hitbox.
 
 ## Serges (56) and Violen (5A)

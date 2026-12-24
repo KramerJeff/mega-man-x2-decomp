@@ -8,6 +8,7 @@ from tools.structs import UPPER_SNAKE, load_project_structs
 from tools.symbols import LABEL, SymbolError, load_symbols
 
 CODE_NAME = re.compile(r"^code_([0-9A-F]{2})([0-9A-F]{4})$")
+CODE_SPAN = re.compile(r"`[^`\n]+`")
 SYMBOL_LINE = re.compile(r"^(\s*)(\S+)(\s*=.*)$", re.S)
 
 
@@ -64,6 +65,17 @@ def validate(pairs, sym, structs=None):
             raise SymbolError(f"{old} duplicates another code_ name in the batch")
         additions[old] = addr
     return additions
+
+
+def _rename_in_doc(text, word, mapping):
+    def in_code(span):
+        return word.sub(lambda m: mapping[m.group(1)], span.group(0))
+
+    def in_prose(match):
+        old = match.group(1)
+        return mapping[old] if "_" in old else old
+
+    return word.sub(in_prose, CODE_SPAN.sub(in_code, text))
 
 
 def rename(pairs, root, dry_run=False):
@@ -124,7 +136,7 @@ def rename(pairs, root, dry_run=False):
                 new_texts[path] = replaced
     for path in sorted(glob.glob(os.path.join(root, "docs", "**", "*.md"), recursive=True)):
         text = read(path)
-        replaced = word.sub(lambda m: mapping[m.group(1)], text)
+        replaced = _rename_in_doc(text, word, mapping)
         if replaced != text:
             new_texts[path] = replaced
     changed = []

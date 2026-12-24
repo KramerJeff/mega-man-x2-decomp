@@ -34,7 +34,7 @@ Flies at $0200 (`$08:E6C4` is called each frame), sticks when it meets terrain o
 
 ## Charged Magnet Mine (shot 16)
 
-Code: `charged_magnet_mine` (`$08:E57F`). Flies at $0080, steered up and down with the pad. It eats enemy shots: 16 of them make it bigger, 32 bigger still (`$37` counts). With the body armour each one eaten also adds to the giga crush energy. It pulls every enemy that can be hurt towards itself (`pull_enemies`).
+Code: `update_charged_magnet_mine` (`$08:E57F`). Flies at $0080, steered up and down with the pad. It eats enemy shots: 16 of them make it bigger, 32 bigger still (`$37` counts). With the body armour each one eaten also adds to the giga crush energy. It pulls every enemy that can be hurt towards itself (`pull_enemies`).
 
 ## Speed Burner (shots $0E, $23, effect $06)
 
