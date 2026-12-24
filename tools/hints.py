@@ -3,8 +3,9 @@ from dataclasses import dataclass, field, fields
 
 import yaml
 
+from tools.flag_flow import KEPT
 from tools.offset_words import FORMS
-from tools.rom import canonical, fmt_addr, parse_snes_addr, pc_or_none
+from tools.rom import canonical, fmt_addr, is_rom_address, parse_snes_addr, pc_or_none
 from tools.structs import SNAKE_CASE, load_project_structs
 
 
@@ -131,6 +132,13 @@ class IndexedBase:
 
 
 @dataclass
+class RamCode:
+    source: int
+    run: int
+    size: int
+
+
+@dataclass
 class Hints:
     jump_tables: list = field(default_factory=list)
     returns: dict = field(default_factory=dict)
@@ -152,6 +160,11 @@ class Hints:
     index_registers: list = field(default_factory=list)
     indexed_bases: list = field(default_factory=list)
     not_routines: list = field(default_factory=list)
+    ram_code: list = field(default_factory=list)
+    plp_flags: dict = field(default_factory=dict)
+    ram_jumps: list = field(default_factory=list)
+    flags: dict = field(default_factory=dict)
+    stale_calls: list = field(default_factory=list)
 
 
 def parse_addr(value):
@@ -184,6 +197,7 @@ ITEM_KEYS = {
     "direct_pages": ("at",),
     "index_registers": ("at", "reg", "struct"),
     "indexed_bases": ("at", "symbol"),
+    "ram_code": ("source", "run", "size"),
 }
 OPTIONAL_KEYS = {
     "offset_tables": ("form",),
@@ -322,6 +336,27 @@ def _indexed_base(where, item):
     return IndexedBase(at, item["symbol"])
 
 
+def _ram_code(where, item):
+    block = RamCode(_addr(where, "source", item["source"]), _addr(where, "run", item["run"]), _bounded(where, "size", item["size"], 0x8000))
+    source, run = canonical(block.source), canonical(block.run)
+    if block.size < 1:
+        raise ValueError(f"{where}: size must be at least 1")
+    if not is_rom_address(source):
+        raise ValueError(f"{where}: source {fmt_addr(source)} is not in the ROM")
+    if run >> 16 not in (0x7E, 0x7F) and (run >> 16 >= 0x40 or run & 0xFFFF >= 0x2000):
+        raise ValueError(f"{where}: run {fmt_addr(run)} is not in RAM")
+    if (source & 0xFFFF) + block.size > 0x10000 or (run & 0xFFFF) + block.size > 0x10000:
+        raise ValueError(f"{where}: runs past the end of the bank")
+    return block
+
+
+def check_ram_code_overlaps(blocks):
+    ordered = sorted(blocks, key=lambda b: canonical(b.source))
+    for first, second in zip(ordered, ordered[1:]):
+        if canonical(second.source) < canonical(first.source) + first.size:
+            raise ValueError(f"ram_code {fmt_addr(canonical(first.source))} and {fmt_addr(canonical(second.source))} overlap")
+
+
 def check_index_register_structs(hints, structs):
     for i in hints.index_registers:
         if i.struct not in structs:
@@ -386,12 +421,25 @@ def expand_long_record_pointers(rom, rp):
 
 
 def _return_flags(key, value):
-    where = f"returns {fmt_addr(key)}"
+    if value == "keep":
+        return KEPT
+    return _flag_pair(f"returns {fmt_addr(key)}", value)
+
+
+def _flag_pair(where, value):
     if isinstance(value, dict) and set(value) == {"m8", "x8"}:
         return _flag(where, "m8", value["m8"]), _flag(where, "x8", value["x8"])
     if isinstance(value, (list, tuple)) and len(value) == 2:
         return _flag(where, "m8", value[0]), _flag(where, "x8", value[1])
     raise ValueError(f"{where}: expected [m8, x8] or {{m8:, x8:}}")
+
+
+def _flag_map(raw, section):
+    found = {}
+    for key, value in _mapping(raw, section).items():
+        site = canonical(_addr(section, "address", key))
+        found[site] = _flag_pair(f"{section} {fmt_addr(site)}", value)
+    return found
 
 
 def _mapping(raw, section):
@@ -401,7 +449,7 @@ def _mapping(raw, section):
     return value
 
 
-MAPPING_SECTIONS = ("returns", "inline_args", "data_banks")
+MAPPING_SECTIONS = ("returns", "inline_args", "data_banks", "plp_flags", "flags")
 
 
 def _check_mapping_keys(text):
@@ -477,6 +525,10 @@ def load_hints(path):
     ]
     reject = _addresses(raw, "reject")
     not_routines = _addresses(raw, "not_routines")
+    ram_jumps = _addresses(raw, "ram_jumps")
+    stale_calls = _addresses(raw, "stale_calls")
+    plp_flags = _flag_map(raw, "plp_flags")
+    flags = _flag_map(raw, "flags")
     pointers = [
         CodePointer(
             _addr(where, "at", p["at"]),
@@ -546,6 +598,8 @@ def load_hints(path):
             raise ValueError(f"index_registers {fmt_addr(key[0])} {i.reg} is listed twice")
         seen_index.add(key)
     indexed_bases = [_indexed_base(where, b) for where, b in _items(raw, "indexed_bases")]
+    ram_code = [_ram_code(where, item) for where, item in _items(raw, "ram_code")]
+    check_ram_code_overlaps(ram_code)
     inline_args = {}
     for key, count in _mapping(raw, "inline_args").items():
         callee = canonical(_addr("inline_args", "address", key))
@@ -565,6 +619,8 @@ def load_hints(path):
     _check_unique("indexed_bases", (b.at for b in indexed_bases))
     _check_unique("reject", reject)
     _check_unique("not_routines", not_routines)
+    _check_unique("ram_jumps", ram_jumps)
+    _check_unique("stale_calls", stale_calls)
     _check_unique("code_pointers", (p.at for p in pointers))
     _check_unique("code_tables", (t.table for t in code_tables))
     _check_unique(
@@ -610,6 +666,11 @@ def load_hints(path):
         index_registers=index_registers,
         indexed_bases=indexed_bases,
         not_routines=not_routines,
+        ram_code=ram_code,
+        plp_flags=plp_flags,
+        ram_jumps=ram_jumps,
+        flags=flags,
+        stale_calls=stale_calls,
     )
 
 
@@ -627,6 +688,7 @@ SITE_FIELDS = {
     "data_pointer_halves": ("hi", "lo"),
     "direct_pages": ("at",),
     "indexed_bases": ("at",),
+    "ram_code": ("source",),
 }
 
 
@@ -636,10 +698,10 @@ def _keyed(hints):
         for hint in getattr(hints, section):
             for name in site_fields:
                 keyed[(section, canonical(getattr(hint, name)))] = hint
-    for section in ("returns", "inline_args", "data_banks"):
+    for section in MAPPING_SECTIONS:
         for addr, value in getattr(hints, section).items():
             keyed[(section, canonical(addr))] = value
-    for section in ("reject", "not_routines"):
+    for section in ("reject", "not_routines", "ram_jumps", "stale_calls"):
         for addr in getattr(hints, section):
             keyed[(section, canonical(addr))] = addr
     for i in hints.index_registers:
@@ -655,6 +717,7 @@ def merge_hints(first, second, first_name="hints.yaml", second_name="hints_gener
             raise ValueError(f"{section} {fmt_addr(addr)} {clash[0][2]} is in both {first_name} and {second_name}")
         raise ValueError(f"{section} {fmt_addr(addr)} is in both {first_name} and {second_name}")
     check_offset_overlaps(first.offset_tables + second.offset_tables)
+    check_ram_code_overlaps(first.ram_code + second.ram_code)
     merged = {}
     for f in fields(Hints):
         ours, theirs = getattr(first, f.name), getattr(second, f.name)

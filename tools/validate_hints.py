@@ -357,6 +357,7 @@ def validate(rom, hints, cm, symbols=None):
         if targets is None:
             continue
         m8, x8 = cm.flags.get(at, (True, True))
+        targets = [t for t in targets if t & 0xFFFF]
         problems.extend(_table_problems(rom, at, canonical(table.table), 2, table.count, targets, inside, m8, x8))
     for table in hints.code_tables:
         at = canonical(table.table)

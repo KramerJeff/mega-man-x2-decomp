@@ -2031,3 +2031,21 @@ def test_operand_with_an_unknown_data_bank_stays_numeric(tmp_path):
     result = emit(rom, cm, Symbols(ram={0x7E1F0C: "wram_test"}), tmp_path)
     assert "lda.w $1F0C" in (tmp_path / "bank_00.asm").read_text().splitlines()
     assert result.ram_operands == 0
+
+
+def test_stale_call_is_written_as_a_plain_number(tmp_path):
+    rom = make_rom({0x8000: b"\x20\x04\x80\xAD\x00\x10\x60"})
+    cm = trace(rom, [Entry(0x8000, True, True)], Hints(stale_calls=[0x8000]))
+    written = emit(rom, cm, Symbols(), tmp_path)
+    assert assemble(tmp_path / "main.asm") == rom
+    assert "jsr.w $8004" in (tmp_path / "bank_00.asm").read_text()
+    assert written.raw_jumps == 0
+
+
+def test_empty_table_entry_is_not_counted_as_raw(tmp_path):
+    rom = make_rom({0x8000: b"\xFC\x00\x90\x60", 0x9000: b"\x06\x90\x00\x00\x07\x90\x60\x60"})
+    cm = trace(rom, [Entry(0x8000, True, True)], Hints(jump_tables=[JumpTable(0x8000, 0x9000, 3, 0)]))
+    written = emit(rom, cm, Symbols(), tmp_path)
+    assert assemble(tmp_path / "main.asm") == rom
+    assert "dw $0000" in (tmp_path / "bank_00.asm").read_text()
+    assert written.raw_table_words == 0

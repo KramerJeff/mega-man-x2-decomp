@@ -38,6 +38,7 @@ class Instr:
     mode: str
     size: int
     operand: int | None
+    target: int | None = None
 
 
 def _operand_bytes(mode, m8, x8):

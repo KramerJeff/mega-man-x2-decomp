@@ -4,8 +4,10 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from tools.decode import decode, instr_size
+from tools.flag_flow import KEPT, FlagFlow, apply
 from tools.hints import CodePointer, CodeTable, Entry, HALF_LOADS, POINTER_MNEMONICS, Hints, JumpTable, expand_long_record_pointers, expand_record_pointers, load_hints, load_project_hints, parse_addr
 from tools.offset_words import walk
+from tools.ram_code import RamBlocks
 from tools.rom import ROOT, canonical, fmt_addr, pc_or_none, snes_to_pc
 from tools.structs import common_struct, load_project_structs, slot_struct
 
@@ -21,6 +23,14 @@ class Conflict:
     addr: int
     first: tuple
     second: tuple
+
+
+class Waiting(NamedTuple):
+    callees: list
+    after: int
+    m8: bool
+    x8: bool
+    stack: tuple
 
 
 @dataclass
@@ -39,6 +49,7 @@ class CodeMap:
     flags: dict = field(default_factory=dict)
     labels: set = field(default_factory=set)
     conflicts: list = field(default_factory=list)
+    mixed_flags: list = field(default_factory=list)
     stops: list = field(default_factory=list)
     auto_tables: list = field(default_factory=list)
     inline_data: dict = field(default_factory=dict)
@@ -64,6 +75,8 @@ class CodeMap:
     not_routines: set = field(default_factory=set)
     offset_words: dict = field(default_factory=dict)
     dropping_callees: set = field(default_factory=set)
+    stale_calls: set = field(default_factory=set)
+    ram_blocks: RamBlocks = field(default_factory=RamBlocks)
 
     def add_table(self, use):
         known = self.tables.get(use.table)
@@ -90,6 +103,8 @@ INDIRECT_MODES = {"absolute_indirect", "absolute_indirect_long", "absolute_x_ind
 
 
 def jump_target(instr):
+    if instr.target is not None:
+        return instr.target
     if instr.mode == "absolute":
         return canonical((instr.addr & 0xFF0000) | instr.operand)
     return canonical(instr.operand)
@@ -120,31 +135,34 @@ def _callee_set(cm):
 MAX_AUTO_ENTRIES = 128
 
 
-def _guess_table(rom, instr):
+def _guess_table(rom, instr, blocks):
     if instr.mode != "absolute_x_indirect":
         return None
-    bank = instr.addr & 0xFF0000
-    base = (instr.addr & 0xFFFF) + 3
-    if instr.operand != base:
+    run = blocks.to_run(instr.addr)
+    bank = run & 0xFF0000
+    base = instr.operand
+    near = base == (run & 0xFFFF) + 3
+    if not near and base < 0x8000:
         return None
     lowest = 0x10000
     count = 0
+    pos = base
     while count < MAX_AUTO_ENTRIES:
-        pos = base + 2 * count
-        if pos >= lowest or pos + 2 > 0x10000:
+        if pos + 2 > lowest:
             break
-        tpc = pc_or_none(rom, bank | pos)
+        tpc = pc_or_none(rom, blocks.to_rom(bank | pos))
         if tpc is None or tpc + 2 > len(rom):
             break
         word = int.from_bytes(rom[tpc:tpc + 2], "little")
-        if word < 0x8000:
+        if word < 0x8000 and blocks.to_rom(bank | word) == bank | word:
             break
         if word >= base:
             lowest = min(lowest, word)
         count += 1
-    if count == 0:
+        pos += 2
+    if count == 0 or not near and lowest - pos > 1:
         return None
-    return JumpTable(instr.addr, bank | base, count, bank >> 16, True)
+    return JumpTable(instr.addr, blocks.to_rom(bank | base), count, bank >> 16, True)
 
 
 def _keep_word_tables(rom, cm, used, declared, width, kind, kept):
@@ -163,6 +181,7 @@ def _keep_word_tables(rom, cm, used, declared, width, kind, kept):
 
 def trace(rom, entries, hints, auto_tables=True, structs=None):
     cm = CodeMap.empty()
+    blocks = cm.ram_blocks = RamBlocks(hints.ram_code)
     cm.not_routines = {canonical(a) for a in hints.not_routines}
     for table in hints.offset_tables:
         if table.form:
@@ -187,6 +206,12 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
         data_half_sites[canonical(dh.lo)] = (dh, "lo")
     data_half_values = {}
     returns = {canonical(k): v for k, v in hints.returns.items()}
+    stale_calls = cm.stale_calls = {canonical(a) for a in hints.stale_calls}
+    pinned = {canonical(k): v for k, v in hints.flags.items()}
+    ram_jumps = {canonical(a) for a in hints.ram_jumps}
+    plp_flags = {canonical(k): v for k, v in hints.plp_flags.items()}
+    flow = FlagFlow(cm, pinned, plp_flags, ram_jumps, call_targets, ENDS_PATH)
+    flow.settled.update((callee, {effect}) for callee, effect in returns.items())
     inline_args = {canonical(k): v for k, v in hints.inline_args.items()}
     seen_conflicts = set()
     owner = {}
@@ -244,7 +269,14 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
                 dests.append(canonical(dest))
         cm.code_table_spans.append((canonical(ct.table), canonical(ct.table) + last, dests))
 
-    while work:
+    while work or flow.waiting:
+        if not work:
+            for call, effects in flow.ready_calls():
+                wait = flow.waiting.pop(call)
+                flow.effects[call] = effects
+                for effect in effects:
+                    heapq.heappush(work, (wait.after, *apply(effect, wait.m8, wait.x8), wait.stack))
+            continue
         addr, m8, x8, stack = heapq.heappop(work)
         while True:
             addr = canonical(addr)
@@ -252,6 +284,9 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
             if pc is None:
                 cm.stops.append(Stop(addr, "non_rom"))
                 break
+            if pinned.get(addr, (m8, x8)) != (m8, x8):
+                m8, x8 = pinned[addr]
+                used.add(("flags", addr))
             if addr in cm.flags:
                 if cm.flags[addr] != (m8, x8):
                     key = (addr, cm.flags[addr], (m8, x8))
@@ -271,7 +306,7 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
             if pc + size > len(rom):
                 cm.stops.append(Stop(addr, "non_rom"))
                 break
-            instr = decode(rom, pc, addr, m8, x8)
+            instr = blocks.resolve(decode(rom, pc, addr, m8, x8))
             cm.instrs[addr] = instr
             for b in range(1, size):
                 owner[addr + b] = addr
@@ -280,6 +315,7 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
             next_addr = addr + size
             ends = mn in ENDS_PATH
             inline_count = 0
+            callees = []
 
             if mn == "REP":
                 if instr.operand & 0x20:
@@ -292,9 +328,13 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
                 if instr.operand & 0x10:
                     x8 = True
             elif mn == "PHP":
-                stack = stack + ((m8, x8),)
+                stack = (*stack, (m8, x8))[-STACK_CAP:]
             elif mn == "PLP":
-                if stack:
+                if addr in plp_flags:
+                    m8, x8 = plp_flags[addr]
+                    stack = stack[:-1]
+                    used.add(("plp_flags", addr))
+                elif stack:
                     m8, x8 = stack[-1]
                     stack = stack[:-1]
                 else:
@@ -305,11 +345,13 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
             elif mn in ("JSR", "JSL", "JMP", "JML") and instr.mode in INDIRECT_MODES:
                 table = tables.get(addr)
                 if table is None and auto_tables and addr not in rejected:
-                    table = _guess_table(rom, instr)
+                    table = _guess_table(rom, instr, blocks)
                     if table is not None:
                         cm.auto_tables.append(table)
                         table_bytes.update(range(table.table, table.table + 2 * table.count))
-                if table is None:
+                if table is None and addr in ram_jumps:
+                    used.add(("ram_jump", addr))
+                elif table is None:
                     cm.stops.append(Stop(addr, "indirect"))
                 else:
                     tpc = pc_or_none(rom, table.table)
@@ -323,15 +365,19 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
                         ))
                         for i in range(table.count):
                             ptr = int.from_bytes(rom[tpc + 2 * i:tpc + 2 * i + 2], "little")
-                            dest = canonical((table.bank << 16) | ptr)
+                            if ptr == 0:
+                                continue
+                            dest = blocks.to_rom((table.bank << 16) | ptr)
                             if target(dest, addr, m8, x8, stack if mn in ("JMP", "JML") else ()):
                                 cm.indirect_targets.setdefault(addr, []).append(dest)
+                        callees = cm.indirect_targets.get(addr, [])
+            elif mn in ("JSR", "JSL") and addr in stale_calls:
+                used.add(("stale_call", addr))
             elif mn in ("JSR", "JSL", "JMP", "JML"):
                 dest = jump_target(instr)
                 ok = target(dest, addr, m8, x8, stack if mn in ("JMP", "JML") else ())
-                if mn in ("JSR", "JSL") and ok and dest in returns:
-                    m8, x8 = returns[dest]
-                    used.add(("returns", dest))
+                if mn in ("JSR", "JSL") and ok:
+                    callees = [dest]
                 if mn in ("JSR", "JSL") and ok:
                     inline_count = inline_args.get(dest, 0)
                     if inline_count:
@@ -410,7 +456,16 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
                 for b in range(inline_count):
                     owner.setdefault(next_addr + b, next_addr)
                 next_addr += inline_count
+            if mn in ("JSR", "JSL"):
+                used.update(("returns", c) for c in callees if c in returns)
+                if callees:
+                    flow.waiting[addr] = Waiting(callees, canonical(next_addr), m8, x8, stack)
+                    break
+                flow.effects[addr] = {KEPT}
             addr = next_addr
+    cm.mixed_flags = [c for c in cm.conflicts if not flow.changes_decoding(c.addr, *(a != b for a, b in zip(c.first, c.second)))]
+    cm.conflicts = [c for c in cm.conflicts if c not in cm.mixed_flags]
+    used.update(("flags", a) for a in flow.pins_used)
     cm.unused_hints = _unused_hints(hints, used, cm)
     cm.reset_path = _reset_path(rom, cm)
     cm.dropping_callees = find_dropping_callees(cm)
@@ -561,6 +616,7 @@ def _step(instr, m8, x8, db, stack, imm):
     pushed = [db] if mn == "PHB" else None
     if mn == "PLB":
         db = _unwrap(stack[-1]) if stack else None
+        db = None if isinstance(db, tuple) else db
     elif mn in ("MVN", "MVP"):
         db = instr.operand & 0xFF
     stack, new_imm = _stack_step(instr, m8, x8, stack, imm, pushed)
@@ -856,7 +912,7 @@ def _d_pull(stack):
     hi, lo = _unwrap(stack[-2]), _unwrap(stack[-1])
     if isinstance(hi, int) and isinstance(lo, int):
         return (hi << 8) | lo
-    if isinstance(hi, tuple) and isinstance(lo, tuple) and hi[2] == "hi" and lo[2] == "lo" and hi[1] == lo[1]:
+    if isinstance(hi, tuple) and isinstance(lo, tuple) and hi[0] == lo[0] == "d" and hi[2] == "hi" and lo[2] == "lo" and hi[1] == lo[1]:
         return hi[1]
     return None
 
@@ -1272,7 +1328,16 @@ def _unused_hints(hints, used, cm):
     declared |= {("data_pointer_pairs", canonical(p.lo)) for p in hints.data_pointer_pairs}
     declared |= {("data_pointer_halves", canonical(h.hi)) for h in hints.data_pointer_halves}
     declared |= {("returns", canonical(a)) for a in hints.returns}
+    declared |= {("stale_call", canonical(a)) for a in hints.stale_calls}
+    declared |= {("flags", canonical(a)) for a in hints.flags}
+    declared |= {("plp_flags", canonical(a)) for a in hints.plp_flags}
+    declared |= {("ram_jump", canonical(a)) for a in hints.ram_jumps}
     declared |= {("inline_args", canonical(a)) for a in hints.inline_args}
+    for block in hints.ram_code:
+        start = canonical(block.source)
+        declared.add(("ram_code", start))
+        if any(a in cm.instrs for a in range(start, start + block.size)):
+            used.add(("ram_code", start))
     traced_sites = (
         ("direct_page", [d.at for d in hints.direct_pages]),
         ("index_register", [i.at for i in hints.index_registers]),
@@ -1325,22 +1390,23 @@ def _reset_path(rom, cm):
     return seen
 
 
-def vector_entries(rom):
+def vector_entries(rom, blocks=RamBlocks()):
     entries = []
     skipped = []
     for name, at in VECTORS:
         pc = snes_to_pc(at)
         ptr = int.from_bytes(rom[pc:pc + 2], "little")
-        if ptr < 0x8000:
+        dest = blocks.to_rom(ptr)
+        if pc_or_none(rom, dest) is None:
             skipped.append((name, ptr))
         else:
-            entries.append(Entry(ptr, True, True))
+            entries.append(Entry(dest, True, True))
     return entries, skipped
 
 
 def trace_project(rom, root):
     hints = load_project_hints(root)
-    entries, _ = vector_entries(rom)
+    entries, _ = vector_entries(rom, RamBlocks(hints.ram_code))
     return trace(rom, entries, hints, structs=load_project_structs(root))
 
 
@@ -1363,7 +1429,7 @@ def main():
 
     rom = load_rom(rom_path())
     root = ROOT
-    _, skipped = vector_entries(rom)
+    _, skipped = vector_entries(rom, RamBlocks(load_project_hints(root).ram_code))
     for name, ptr in skipped:
         print(f"skipped {name} vector: ${ptr:04X} is below $8000")
     summary = summarize(trace_project(rom, root))

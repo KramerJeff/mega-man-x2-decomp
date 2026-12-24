@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from tools.ram_code import RamBlocks
 from tools.rom import canonical, pc_or_none
 
 ABSOLUTE_JUMPS = (0x20, 0x4C)
@@ -47,10 +48,10 @@ def data_target(rom, instr, db):
     return None
 
 
-def indirect_target(rom, instr, tables):
-    if instr.operand < 0x8000:
+def indirect_target(rom, instr, tables, blocks=RamBlocks()):
+    target = blocks.to_rom((blocks.to_run(instr.addr) & 0xFF0000) | instr.operand)
+    if target & 0xFFFF < 0x8000:
         return None
-    target = (instr.addr & 0xFF0000) | instr.operand
     if target in tables and pc_or_none(rom, target) is not None:
         return (target, 0)
     return "raw"
@@ -69,7 +70,7 @@ def plan_data(rom, cm, placed, tables, wanted, written):
     for instr in (i for group in placed.by_bank.values() for i in group):
         indirect = instr.mode == "absolute_x_indirect"
         if indirect:
-            found = indirect_target(rom, instr, cm.tables)
+            found = indirect_target(rom, instr, cm.tables, cm.ram_blocks)
         else:
             found = data_target(rom, instr, cm.data_bank.get(instr.addr))
         if found is None:
@@ -79,7 +80,9 @@ def plan_data(rom, cm, placed, tables, wanted, written):
             sites.append(instr.addr)
             continue
         target, mirror = found
-        if target in placed.starts:
+        if not indirect and cm.ram_blocks.block_at(target):
+            plan[instr.addr] = (target, None, mirror)
+        elif target in placed.starts:
             wanted.add(target)
             plan[instr.addr] = (target, None, mirror)
         elif target in placed.covered:

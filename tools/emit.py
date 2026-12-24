@@ -241,6 +241,8 @@ def hardware_operand(addr, db, mode):
 
 
 def jump_target(instr):
+    if instr.target is not None:
+        return instr.target, 0
     if instr.opcode in ABSOLUTE_JUMPS:
         return (instr.addr & 0xFF0000) | instr.operand, 0
     if instr.opcode in LONG_JUMPS:
@@ -307,7 +309,7 @@ def _label(symbols, addr):
     return name if name else f"code_{addr:06X}"
 
 
-def _table_entries(rom, use):
+def _table_entries(rom, use, blocks):
     size = 3 if use.long else 2
     pc = snes_to_pc(use.table)
     for i in range(use.count):
@@ -317,7 +319,7 @@ def _table_entries(rom, use):
             target, mirror = split_mirror(raw)
             yield at, 3, target, mirror
         else:
-            yield at, 2, canonical((use.bank << 16) | raw), 0
+            yield at, 2, blocks.to_rom((use.bank << 16) | raw), 0
 
 
 def _data_text(names, offset_words, target):
@@ -386,7 +388,7 @@ def _select_tables(rom, cm, placed):
     for use in cm.tables.values():
         size = 3 if use.long else 2
         span = range(use.table, use.table + (use.count - 1) * use.stride + size)
-        items = list(_table_entries(rom, use)) if use.count >= 1 and use.stride >= size else []
+        items = list(_table_entries(rom, use, cm.ram_blocks)) if use.count >= 1 and use.stride >= size else []
         crosses = any(
             (at & 0xFFFF) < 0x8000 or (at & 0xFFFF) + sz > 0x10000 for at, sz, _, _ in items
         )
@@ -470,13 +472,13 @@ def _select_data_tables(rom, cm, placed, tables):
     return targets, starts
 
 
-def _select_vectors(rom, placed, tables):
+def _select_vectors(rom, placed, tables, blocks):
     if len(rom) < 0x8000:
         return {}
     table_cover = {b for at, (_, sz, _, _) in tables.items.items() for b in range(at, at + sz)}
     found = {}
     for at in range(VECTORS_START, VECTORS_END, 2):
-        target = int.from_bytes(rom[snes_to_pc(at):snes_to_pc(at) + 2], "little")
+        target = blocks.to_rom(int.from_bytes(rom[snes_to_pc(at):snes_to_pc(at) + 2], "little"))
         if (
             target in placed.starts
             and at not in placed.covered
@@ -501,11 +503,12 @@ class BankContext:
     overrides: dict = field(default_factory=dict)
     mark: tuple = None
     operands: dict = field(default_factory=dict)
+    block_edges: dict = field(default_factory=dict)
 
     @cached_property
     def data_points(self):
         mark_at = self.mark[0] if self.mark else None
-        points = set(self.table_lines) | set(self.data_names) | set(self.asset_at) | {mark_at}
+        points = set(self.table_lines) | set(self.data_names) | set(self.asset_at) | set(self.block_edges) | {mark_at}
         return sorted(a for a in points if a is not None)
 
 
@@ -527,6 +530,7 @@ def _render_bank(ctx, bank):
                 pc = snes_to_pc(cursor)
                 yield from _db_lines(rom[pc:pc + at - cursor])
                 cursor = at
+            yield from ctx.block_edges.get(at, ())
             if at == mark_at:
                 yield ctx.mark[1] + ":"
             if at in data_names:
@@ -548,6 +552,7 @@ def _render_bank(ctx, bank):
         addr = instr.addr
         if addr > pos:
             lines.extend(data_lines(pos, addr))
+        lines.extend(ctx.block_edges.get(addr, ()))
         if ctx.mark and addr == ctx.mark[0]:
             lines.append(ctx.mark[1] + ":")
         if addr in names:
@@ -556,6 +561,7 @@ def _render_bank(ctx, bank):
         pos = addr + instr.size
     if pos < end:
         lines.extend(data_lines(pos, end))
+    lines.extend(ctx.block_edges.get(end, ()) if end & 0xFFFF == 0 else ())
     return lines
 
 
@@ -721,7 +727,7 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
                 wanted.add(instr.operand)
             else:
                 written.raw_branches += 1
-        else:
+        elif instr.addr not in cm.stale_calls:
             target = jump_target(instr)
             if target:
                 if target[0] in starts:
@@ -752,7 +758,7 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
     }
     wanted.update(d for d, _ in half_sites.values())
     written.code_pointer_halves_labelled = len(half_sites)
-    vectors = _select_vectors(rom, placed, tables)
+    vectors = _select_vectors(rom, placed, tables, cm.ram_blocks)
     wanted.update(vectors.values())
     data_plan, data_targets, indirect_only = plan_data(rom, cm, placed, tables, wanted, written)
     pointer_plan, pointer_labels = plan_data_pointers(rom, cm, placed, tables, assets, wanted)
@@ -765,9 +771,9 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
         if target in names:
             table_lines[at] = (sz, _entry_line(use.long, names[target], target, mirror, use.table >> 16))
         else:
-            written.raw_table_words += 1
             pc = snes_to_pc(at)
             raw = int.from_bytes(rom[pc:pc + sz], "little")
+            written.raw_table_words += raw != 0
             table_lines[at] = (sz, f"{'dl' if use.long else 'dw'} ${raw:0{2 * sz}X}")
     for at, target in vectors.items():
         table_lines[at] = (2, f"dw {names[target]}")
@@ -791,7 +797,7 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
     written.data_labels = len(data_names)
     emitted_names = set(names.values()) | set(data_names.values())
     written.unplaced = sum(1 for name in set(symbols.rom.values()) if name not in emitted_names)
-    overrides = {}
+    overrides = {a: format_instr(cm.instrs[a]) for a in cm.stale_calls if a in starts}
     for a, (dest, part) in half_sites.items():
         mn = cm.instrs[a].mnemonic.lower()
         expr = f"({names[dest]}>>8)&$FF" if part == "hi" else f"{names[dest]}&$FF"
@@ -865,6 +871,17 @@ def _remove_stale_pieces(out_dir, keep):
             os.rmdir(folder)
 
 
+def _block_edges(blocks, load_names):
+    edges = {}
+    for block in blocks.blocks:
+        start = canonical(block.source)
+        if start in load_names:
+            edges.setdefault(start, []).append(load_names[start] + ":")
+        edges.setdefault(start, []).append(f"base ${block.run:06X}")
+        edges.setdefault(start + block.size, []).append("base off")
+    return edges
+
+
 def emit(rom, cm, symbols, out_dir, assets=(), mark=None, plan=None, structs=None, layout=()):
     out_dir = str(out_dir)
     os.makedirs(out_dir, exist_ok=True)
@@ -873,15 +890,24 @@ def emit(rom, cm, symbols, out_dir, assets=(), mark=None, plan=None, structs=Non
     written, placed, names, pointer_sites, table_lines = plan.written, plan.placed, plan.names, plan.pointer_sites, plan.table_lines
     data_names, data_plan, asset_at, overrides = plan.data_names, plan.data_plan, plan.asset_at, plan.overrides
     mark = written.mark
+    blocks = cm.ram_blocks
+    instr_modes = {i.addr: i.mode for group in placed.by_bank.values() for i in group}
     data_refs = {}
+    load_names = {}
     for addr, (target, offset_from, mirror) in data_plan.items():
-        if offset_from is None:
+        block = blocks.block_at(target) if instr_modes[addr] != "absolute_x_indirect" else None
+        if block is not None:
+            start = canonical(block.source)
+            load_names[start] = f"load_{symbols.name_for(start) or f'{start:06X}'}"
+            text = load_names[start] + (f"+{target - start}" if target != start else "")
+        elif offset_from is None:
             text = names[target] if target in names else data_names[target]
         else:
             base = names[offset_from] if offset_from in names else data_names[offset_from]
             text = f"{base}+{target - offset_from}"
         data_refs[addr] = (target, text, mirror)
-    ctx = BankContext(rom, placed, names, pointer_sites, table_lines, data_names, data_refs, asset_at, overrides, mark if mark is not None and written.mark_error is None else None, written.operand_plan)
+    edges = _block_edges(blocks, load_names)
+    ctx = BankContext(rom, placed, names, pointer_sites, table_lines, data_names, data_refs, asset_at, overrides, mark if mark is not None and written.mark_error is None else None, written.operand_plan, edges)
     for piece in layout:
         if piece.bank >= banks:
             raise ValueError(f"layout piece {piece.path} is in bank ${piece.bank:02X}, past the end of the ROM")

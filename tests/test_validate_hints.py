@@ -971,3 +971,9 @@ def test_half_load_set_is_defined_once():
 
     assert trace_module.HALF_LOADS is hints_module.HALF_LOADS
     assert validate_module.HALF_LOADS is hints_module.HALF_LOADS
+
+
+def test_empty_jump_table_entry_is_fine():
+    rom = make_rom({0x8000: b"\xFC\x00\x90\x60", 0x9000: b"\x06\x90\x00\x00\x07\x90\x60\x60"})
+    hints = Hints(jump_tables=[JumpTable(0x8000, 0x9000, 3, 0)])
+    assert validate(rom, hints, trace(rom, [Entry(0x8000, True, True)], hints)) == []

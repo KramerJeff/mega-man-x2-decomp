@@ -35,8 +35,8 @@ def test_conflicting_widths_reported():
 
 def test_conflict_not_retraced_and_deduped():
     cm = run({0x8000: b"\x20\x20\x80\x20\x20\x80\xC2\x20\x20\x20\x80\x60", 0x8020: b"\xEA\x60"})
-    assert cm.conflicts == [Conflict(0x8020, (False, True), (True, True))]
-    assert cm.flags[0x8020] == (False, True)
+    assert cm.mixed_flags == [Conflict(0x8020, (True, True), (False, True))]
+    assert cm.flags[0x8020] == (True, True)
 
 
 def test_jump_table_from_hints():
@@ -1926,3 +1926,55 @@ def test_offset_table_words_reach_the_code_map(monkeypatch):
     monkeypatch.setitem(offset_words.FORMS, "fixed", lambda w: w.add_records(w.offsets(w.base, 2), lambda at: at + 3))
     cm = run({0x8000: b"\x60", 0x9000: b"\x04\x00\x08\x00"}, Hints(offset_tables=[OffsetTable(0x9000, 0x900B, "demo", "fixed")]))
     assert cm.offset_words == {0x9000: (0x9004, 0x9000), 0x9002: (0x9008, 0x9000)}
+
+
+def test_empty_jump_table_entry_is_not_a_target():
+    chunks = {0x8000: b"\xFC\x00\x90\x60", 0x9000: b"\x06\x90\x00\x00\x07\x90\x60\x60"}
+    cm = run(chunks, Hints(jump_tables=[JumpTable(0x8000, 0x9000, 3, 0)]))
+    assert cm.stops == []
+    assert cm.indirect_targets[0x8000] == [0x9006, 0x9007]
+
+
+def test_far_table_that_ends_at_its_first_routine_is_found():
+    cm = run({0x8000: b"\xFC\x00\x90\x60", 0x9000: b"\x04\x90\x05\x90\x60\x60"})
+    assert cm.stops == []
+    assert cm.indirect_targets[0x8000] == [0x9004, 0x9005]
+
+
+def test_far_table_that_ends_anywhere_else_needs_a_hint():
+    cm = run({0x8000: b"\xFC\x00\x90\x60", 0x9000: b"\x08\x90\x05\x10\x60\x60"})
+    assert [s.reason for s in cm.stops] == ["indirect"]
+
+
+def test_far_table_whose_routines_all_come_earlier_needs_a_hint():
+    cm = run({0x8000: b"\xFC\x00\x90\x60", 0x9000: b"\x03\x80\x03\x80\x00\x00"})
+    assert [s.reason for s in cm.stops] == ["indirect"]
+
+
+def test_direct_page_pulled_from_saved_flags_is_unknown():
+    cm = run({0x8000: b"\x08\x08\x2B\xEA\x60"})
+    assert cm.direct_page.get(0x8003) is None
+
+
+def test_data_bank_pulled_from_saved_flags_is_unknown():
+    cm = run({0x8000: b"\x08\xAB\xEA\x60"})
+    assert cm.data_bank.get(0x8002) is None
+
+
+def test_near_table_never_takes_half_a_word_from_its_first_routine():
+    cm = run({0x8000: b"\x7C\x03\x80\x06\x80\x60\xEA\x60"})
+    assert cm.stops == []
+    assert cm.auto_tables[0].count == 1
+
+
+def test_stale_call_is_not_followed(tmp_path):
+    path = tmp_path / "hints.yaml"
+    path.write_text("stale_calls:\n- $00:8000\n")
+    cm = run({0x8000: b"\x20\x04\x80\xAD\x00\x10\x60"}, load_hints(str(path)))
+    assert cm.stops == [] and cm.unused_hints == []
+    assert sorted(cm.instrs) == [0x8000, 0x8003, 0x8006]
+
+
+def test_stale_call_hint_off_a_call_is_unused():
+    cm = run({0x8000: b"\x60"}, Hints(stale_calls=[0x8000]))
+    assert cm.unused_hints == [("stale_call", "$00:8000")]
