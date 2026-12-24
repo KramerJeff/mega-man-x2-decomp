@@ -54,8 +54,8 @@ Used by boot and the title screen. The Cx4 turns points from bank 6; lines are d
 
 ## Title logo ($6C)
 
-Slides in from x -28 to $DC while the angle in `$34` follows a list at `$06:DDE4`, forward then back. The Cx4 draws it to `$7E`, one half per frame (`$37`). On arrival it loads layer 3 and stops. 4 frames later it raises `$0D54`.
+Slides in from x -28 to $DC while the horizontal scale in `$33/$34` follows a list at `$06:DDE4` for its high byte, forward then back. The Cx4 draws it and the result is copied to bank `$7F`, one half per frame (`$37`). On arrival it loads layer 3 and stops. 4 frames later it raises `$0D54`.
 
 ## Title card model ($6D)
 
-Drawn as a Cx4 surface through `$04:CB8E`. Flies in while growing (`$38-$3B` size, limit $7A), shows message $95, spins once on each of two axes (`$33`, `$35`), then fades to white.
+Drawn as two Cx4 wireframe models, queued through `$04:CB8E`. Flies in while growing (`$3A/$3B` size, `$39` its fraction, limit `$7A` on `$3A`; `$38` is the third angle), shows message `$15` without a font upload, spins once on each of two axes (`$33`, `$35`), then fades to white.

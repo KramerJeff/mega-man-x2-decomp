@@ -86,7 +86,7 @@ A metasprite in ROM is a count, then 4 bytes per sprite: attributes, x, y, tile.
 
 Pages 3, 7 and B read packed 4-bit pixels from `$6600` and write 4-bit tiles from `$6000`. Pages 3 and 7 work out where each target pixel comes from. A scale of `$1000` is full size on page 3, and a larger number gives a smaller picture.
 
-Page B goes from source to target. It shifts each pixel into its tile row in turn instead of placing it by column, so any scale other than 1 mixes columns inside a tile. The final boss uses it at `$04:B782`.
+Page B goes from source to target. It shifts each pixel into its tile row in turn instead of placing it by column, so any scale other than 1 mixes columns inside a tile. Magna Centipede uses it at `$04:B782`.
 
 ## The light beam: `cx4_light_beam`, page 4
 
@@ -110,8 +110,8 @@ Two separate routines do this.
 
 ## The surface: `cx4_draw_surface`, page C
 
-Keeps the last 128 heights in a ring at `$6B00` and draws them as 128 columns, 2 pixels each: clear above, the pattern at `$6A00` for 8 lines, then solid. `$01:E31D` sets it up and `$05:8732` adds two heights each time it runs. `$00:D2EC` draws it when `$1F6C` is set. No log has reached it, so what it shows is not known yet.
+Keeps the last 128 heights in a ring at `$6B00` and draws them as 128 columns, 2 pixels each: clear above, the pattern at `$6A00` for 8 lines, then solid. `$01:E31D` sets it up and `$05:8732` adds two heights each time it runs. `$00:D2EC` draws it when `$1F6C` is set. It is the moving pool surface of the Wheel Gator fight in stage `$0C`, checkpoint 9.
 
 ## Self-test: page E
 
-`cx4_test_constants`, `cx4_test_sum_table` run at power-on (`$13:F9FD`, `$13:FA2D`), each compared with stored answers. The rest of the page (`cx4_test_return_0` to `_15`, `cx4_test_sum_ram`, `cx4_test_square`) belongs to tests the game no longer runs.
+`cx4_test_constants`, `cx4_test_sum_table` run at power-on (`$13:F9FD`, `$13:FA2D`), each compared with stored answers. The rest of the page (`cx4_test_return_0` to `_15`, `cx4_test_sum_ram`, `cx4_test_square`) runs only in the longer test shown when B on pad 2 is held at power-on.

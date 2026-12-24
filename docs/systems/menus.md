@@ -4,12 +4,12 @@
 
 - The camera record `$1E58` is reused: `+1` state, `+2` step, `+$26` timer, `+$27` hunter or map piece number, `+$28` brightness, `+$29` cursor square, `+$2A` last square, `+$2B` map toggle, `+$2C` number of weapons owned.
 - States: load, draw map changes, fade in, hunters leave, hunters arrive, choose, leave.
-- Hunters are effect type `$3D`. `$1F54` to `$1F56` are their "finished" flags.
+- Hunters are effect type `$3D`. `$1F54` to `$1F56` are one signal per hunter: set to 1 by a hunter that has arrived (`$FF` if absent); set to 1 by the game to make it leave, and cleared by the hunter when gone.
 - Map changes are drawn after Spin Wheel, Speed Burner and Bubble Splash are owned, and up to `wram_final_stage` pieces are drawn on the base.
 
 ## Stage select, second part (`$2A:AB3F-$B2D3`)
 
-- `$1E81` is the cursor. It is a byte offset into 9-byte records at `$06:9911`: cursor X and Y, map X and Y, then the stage number. `$3F` is the centre (X-Hunter base).
+- `$1E81` is the cursor. It is a byte offset into 9-byte records at `$06:990D`: cursor X and Y, map X and Y, then the stage number. `$3F` is the centre (X-Hunter base).
 - `$1E84` is the number of beaten stages (`count_beaten_stages` reads bit 6 of each weapon).
 - `place_hunters` gives each hunter a stage that is not beaten and has no other hunter, once two bosses are beaten. `wram_hunter_state` holds the stage number in the low bits, bit 7 when beaten.
 - The portrait at `$0D98` is scaled by the Cx4 as it flies from the map spot. Its fields: `$35/$37` target, `$39` scale, `$3E` upload step.
@@ -17,7 +17,7 @@
 
 ## Pause menu
 
-- Record at `$1ED8`: `+1` state (open, choose, close), `+2` section (0 weapons, 2 sub tanks, 4 exit), `+$0A` item, `+$27` leave the stage, `+$28` weapon to return to, `+$2A` fill timer, `+$2B` energy left, `+$2C` sub tank, `+$34` busy, `+$35` weapon on entry, `+$14` to `+$26` saved display registers.
+- Record at `$1ED8`: `+1` state (open, choose, close), `+2` section (0 weapons, 2 sub tanks, 4 exit), `+$0A` item, `+$27` leave the stage, `+$28` weapon to return to, `+$2A` fill timer, `+$2B` energy left, `+$2C` sub tank, `+$34` busy, `+$35` weapon on entry, `+$14` to `+$21` saved display registers, `+$22` to `+$25` saved visible flags of the player and three special objects, `+$26` NMI mode, `+$2F` mosaic.
 - Items: weapon numbers 0 to `$14`, then `$16` to `$1C` sub tanks, `$1E` exit.
 - Palettes are saved at `$7F:BC00`, HDMA at `$7F:B600`, the first seven effect slots at `$7F:C840`, VRAM `$5800` at `$7F:A400`.
 - A sub tank holds up to 14 units. Two units of health cost one when the tank is full. After use, the energy left is packed into the first tanks.
@@ -39,7 +39,7 @@
 
 ## Messages
 
-- `start_message`: A is the message number in the low 6 bits, bit 6 the palette, bit 7 leaves out the font upload. The text list is at `$27:D800`. It runs as task 3.
+- `start_message`: A is the message number in the low 6 bits, bit 6 gives the letters BG priority from the first palette byte on, bit 7 leaves out the font upload. The text list is at `$27:D800`. It runs as task 3.
 - A byte below `$80` is a letter. With bit 7 and bit 6 set, the low bits set the palette. With only bit 7 set it is a command: `$80` new line, `$81` wait for a button, `$82` end, `$83` move right, `$84` and `$85` a letter with a mark above, `$86` scroll, `$87` pause, `$88` letter wait, `$89` set position, `$8A` next cue, `$8B` set cue, `$8C` plain letter.
 - `$1F50` is the cue that scenes wait for. `$1F51` is set while the text is not printing.
 

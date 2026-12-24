@@ -19,7 +19,7 @@ One table per list. The type is the index into the list's table in bank 0. Stage
 | `04` | `update_extra_life_item` | 1, 2, 3, 4, 6, 7, 8, 9, 10, 11 | picture is a helmet; adds a life up to 9 | sure |
 | `05` | `update_sub_tank_item` | 2, 3, 4, 5 | picture is an E tank; sets a sub tank to $80 | sure |
 | `06` | `update_floor_hatch` | 0 | picture is a hatch in the floor, stage 0; drops the player down one screen | sure |
-| `07` | `update_door` | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 | every stage; opens, pulls the player through, closes | sure |
+| `07` | `update_door` | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 | stages 1 to 11; opens, pulls the player through, closes | sure |
 | `08` | `update_arm_carrier` |  | picture: robot arm on a glowing disc sliding along a track, stage 0; carries an effect 10 | sure of behaviour |
 | `09` | `update_assembly_tray` |  | no picture; stage 0; stops at stations while a type 13 is built on it | likely |
 | `0A` | `update_lightning_tail` |  | seven copies trail the lightning bolt | sure |
@@ -30,7 +30,7 @@ One table per list. The type is the index into the list's table in bank 0. Stage
 | `0F` | `update_stepped_door` | 3 | stage 3; two touch boxes, opens in three block steps, shuts behind the player. Also made 12 at a time by $01:F9BC | likely |
 | `10` | `update_water_drain` | 3 | stage 3; camera lock, long quake, $1F40 (water line) moves down one screen | likely |
 | `11` | `update_door` | 1, 2, 4, 5, 6, 7, 8 | same code as 07, only there when a hunter is in this stage (wram_hunter_state) | likely |
-| `12` | `update_sinking_platform` | 4 | stage 4: sinks to y $06B0 after the player stands on it for 10 frames | sure |
+| `12` | `update_sinking_platform` | 4 | stage 4: sinks to y $0710, starting 10 frames after the player steps on it | sure |
 | `13` | `update_cocoon_thread_head` |  | spawned by cocoon; climbs to the ceiling and leaves thread links | sure |
 | `14` | `update_scanner_part` |  | picture: green corners and pink arrows, stage 5; pieces of the scanner frame that gather and scatter | sure |
 | `15` | `update_alarm_block_spawner` | 5 | stage 5; drops alarm_block while the player is between x $1018 and $14D8 | sure |
@@ -48,7 +48,7 @@ One table per list. The type is the index into the list's table in bank 0. Stage
 | `01` | `update_cf0_limb` |  | picture shows CF-0 leg, shoulder and belly parts; falls apart on $1F5A | sure |
 | `02` | `update_explosion` |  | picture | sure |
 | `03` | `update_installer_glow` |  | follows the installer, picture shows a ring of dots | guess (the look) |
-| `04` | `update_mecha_arm_link` |  | picture is a chain; ten links between enemy 05 and claw 07 | likely |
+| `04` | `update_mecha_arm_link` |  | picture is a chain; five links between enemy 05 and claw 07 | likely |
 | `05` | `update_installer_frame` |  | follows the installer and makes its two arms (enemy 06) | likely |
 | `06` | `effect_nothing` |  | only a return | sure |
 | `07` | `update_installer_arm_segment` |  | made by enemy 06 as it moves out, one per four steps | likely |
@@ -279,7 +279,7 @@ One table per list. The type is the index into the list's table in bank 0. Stage
 | `02` | `update_animated_tiles` | 0, 4, 7 | invisible; animates tiles while the camera is in range, stages 0, 4, 7 | sure |
 | `03` | `enemy_type_03_nothing` |  | the routine is a bare rts; no stage list spawns it | sure |
 | `04` | `update_installer` | 0, 9 | flies to a spot, two arms carry blocks in, blocks become the map; stages 0, 9 | likely |
-| `05` | `update_mecha_arm` | 0, 9 | no picture; stages 0,9; hidden anchor that builds a chain of 10 links (effect 04) with claw 07 at the end | likely (official name) |
+| `05` | `update_mecha_arm` | 0, 9 | no picture; stages 0,9; hidden anchor that builds a chain of 5 links (effect 04) with claw 07 at the end | likely (official name) |
 | `06` | `update_installer_arm` |  | made by effect 05 for the installer | likely |
 | `07` | `update_mecha_arm_claw` |  | picture: claw on a chain; grabs the player or a type 13, carries it to a point and lets go | sure of behaviour, likely official name |
 | `08` | `update_chop_register` | 5 | stage 5 miniboss; Cx4 surface, seven touch parts in a line, only four of them take damage; spins, swings and stabs. Becomes enemy 68 when wram_final_stage = 4 | likely |
@@ -294,14 +294,14 @@ One table per list. The type is the index into the list's table in bank 0. Stage
 | `11` | `update_hanged_reploid` | 1 | grey robot hanging from a cord in the junkyard; comes apart by hit place | likely |
 | `12` | `update_hopping_mech_pilot` | 1 | stage 1 mid-boss, small pink robot that rides the machine of enemies 14 and 15 | likely |
 | `13` | `update_carried_flyer` |  | spawned by item 09 (a carrier that slides sideways), sits inside it, then turns itself into type 0A with param 1 | sure of behaviour |
-| `14` | `update_hopping_mech` |  | picture: big grey-red machine head; made by enemy 12 (stage 1); params 0 body, 2 body when it leaves the screen, 4 core with $1E health, 6 front cover; hops, stomps, shoots scrap, sheds parts | sure of behaviour, name descriptive |
+| `14` | `update_hopping_mech` |  | picture: big grey-red machine head; made by enemy 12 (stage 1); params 0 body of the first machine, 2 body of a machine the pilot calls later, 4 core with $1E health, 6 front cover; hops, stomps, shoots scrap, sheds parts | sure of behaviour, name descriptive |
 | `15` | `update_hopping_mech_part` |  | made by enemy 14; params 0 to $0A are parts that trail the body, $0C the rear cover | sure of behaviour |
 | `16` | `update_garakuta_robot` | 1, 10, 11 | picture: robot on a spiked wheel; loses its outer layers and calls scrap back to rebuild them; stages 1,10,11 | likely (official name) |
 | `17` | `update_croak_hopper` | 2 | picture: big green robot frog, stage 2; spits three shots, acts by the weather | sure |
 | `18` | `update_croak_baby` |  | picture: small frog on the back of 17; hops off and lands back on | sure |
 | `19` | `update_fishern` | 3, 10 | picture: fish with a sword nose, stages 3 and 10; swims, veers at the player, turns | likely (official name) |
 | `1A` | `update_sole_solar` | 2 | picture: leafy head on a pole, stage 2; charges faster in the sun, will not wake in rain | likely (official name) |
-| `1B` | `update_bar_waying` | 0, 4 | stages 0 and 4; slides on ceiling or floor, drops, pushes out a bar (same type, param 4) | likely (official name) |
+| `1B` | `update_bar_waying` | 0, 4 | stages 0 and 4; sits on ceiling or floor and pushes out a bar when the player is near (same type, param 4); sliding needs param low nibble 0, which no stage uses | likely (official name) |
 | `1C` | `update_rising_lift` | 2 | stage 2: param 0 moves the back layer up and spawns five platforms (params 1-5) that carry the player up and wrap round | likely |
 | `1D` | `update_crystal_snail` | 6, 12 | boss of stage 6, spins in a shell, slows time | sure |
 | `1E` | `update_bubble_crab` | 3, 12 | picture and stage 3; param 2 is its bubble shield (crab_shield) | sure |
@@ -321,7 +321,7 @@ One table per list. The type is the index into the list's table in bank 0. Stage
 | `2C` | `update_jet_platform` | 2, 3, 6, 9, 10 | picture: upright cylinder with exhaust; platform the player can stand on; goes up and down or side to side | sure of behaviour |
 | `2D` | `update_wall_walker` | 3, 4, 5, 9, 10 | picture: round eye gun on two suction feet; flies to a wall, walks up or down, fires three shots; can also sit on a 2C | sure of behaviour (could be Slidame) |
 | `2E` | `update_rising_lava` | 4 | no picture; stage 4; back layer that rises behind the player, 8 damage or $7F when deep | likely |
-| `2F` | `update_ride_loid` | 6, 8 | stages 6,8; a rider who runs to an empty ride armour, boards it and fights | likely |
+| `2F` | `update_ride_loid` | 6, 8 | stages 6,8; a rider who jumps to an empty ride armour, boards it and fights; with param bit 7 set starts aboard | likely |
 | `30` | `update_gas_vent` | 4 | stage 4: leaks (flickers) until a type 1F touches it, then burns 90 frames and hurts | likely |
 | `31` | `update_lava_column` |  | no picture; spawned by 2E; param 0 is a column that jumps out of the lava, param 1 only animates tiles | guess at what it looks like |
 | `32` | `update_jelly_seeker` | 3 | picture: jellyfish, stage 3 | sure |
@@ -333,7 +333,7 @@ One table per list. The type is the index into the list's table in bank 0. Stage
 | `38` | `update_flame_stag` | 4, 12 | stages 4 and 12; params 0 body, 2 antler flames, 4 fire trail | sure |
 | `39` | `update_sliding_block` | 5 | picture: big metal block with a red core, stage 5; slides by script and crushes the player | sure (behaviour) |
 | `3A` | `update_barrier_orb` | 5, 9, 11 | picture: purple round machine behind a shell, stages 5,9,11; patrols with a front barrier that one shot removes; may be Barrier Attacker, but bank 04 gives that name to its own enemy | behaviour sure |
-| `3B` | `update_cocoon` | 1, 12 | stages 1,12; hangs on a thread, swings, rolls, climbs, hatches enemy 4B; sets the Silk Shot check | sure (Morph Moth, first form) |
+| `3B` | `update_cocoon` | 1, 12 | stages 1,12; hangs on a thread, swings, rolls, climbs, hatches enemy 4B; ends the stage at once if Silk Shot is already owned | sure (Morph Moth, first form) |
 | `3C` | `update_wheel_gator` | 8, 12 | stages 8,12; dives, bites from below, throws wheels, drills; win gives Spin Wheel | sure |
 | `3D` | `update_scanner` | 5 | picture: cross-hair that locks on to X and shows data, stage 5; each scan adds one to $1F59 | behaviour sure, no official name |
 | `3E` | `update_rising_floor` | 7 | stage 7; touched from above it rumbles, rises, whites out and moves the player to a new area | sure (behaviour) |
@@ -383,4 +383,4 @@ One table per list. The type is the index into the list's table in bank 0. Stage
 | `6A` | `update_flame_jet` | 10 | stage 10: the always-burning form of 30, same box and sound; picture shows a nozzle in the wall | likely |
 | `6B` | `update_ending_blast` |  | only spawned by the ending; seven jobs by parameter: flash, explosions, prop, shake, glow, palette steps, brighten | sure |
 | `6C` | `update_title_logo` |  | picture: the X2 logo; slides in and turns on the title screen | sure |
-| `6D` | `update_title_card_model` | 0, 6 | stages 0 and 6: Cx4 drawn shape flies in growing, shows message $95 "MEGA MAN X2 Versus X-Hunters", spins on two axes, fades to white | likely |
+| `6D` | `update_title_card_model` | 0, 6 | stages 0 and 6: Cx4 drawn shape flies in growing, shows message $15 "MEGA MAN X2 Versus X-Hunters" without a font upload, spins on two axes, fades to white | likely |

@@ -2,7 +2,7 @@
 
 ## Buster shots
 
-- `choose_shot` uses 00 for no charge, 06 for no charge while dashing, 01 and 03 for charged shots.
+- `choose_shot` uses 00 for no charge, 06 for no charge while dashing with no other dash shot alive, 01, 03 and 1D for charged shots. 1D is the arm armour's second shot.
 - Charged shots stay on the gun while they grow, then fly at 6 (01) or 8 (03).
 - `$33` and `$35` hold the hit point, used by the hit and deflect animations.
 
@@ -19,7 +19,7 @@
 - Strike Chain: `$7F:B800` holds the chain height (`$FFFF` removes the links), `$B802` on the x of nine links. `$3D` is the item it holds, `$37` the reach timer, `$38` the facing at the start.
 - Strike Chain pulls the player to a wall, except wall tiles `$39` and `$3A`, or brings an item by setting the item's `OBJ_WEAKNESS`.
 - `check_item_can_be_pulled` lets types 1, 2 and 4 through.
-- Slow time (shot 10, enemy shot 0C): waves the screen with HDMA for `$B4` frames. The player's copy then sets `$1F32` to `$80` and `$1F33` to 1, which skips every other game frame, for `$F0` frames.
+- Slow time (shot 10, enemy shot 0C): waves the screen with HDMA for `$B4` frames. The player's copy then sets `$1F32` to `$80` and `$1F33` to 1, which skips every other game frame until `$F0` frames have run, about `$1E0` real frames.
 - Radar scan: looks for effect `$3B`, flies to it with the Cx4 angle maths and beeps on it.
 - Giga crush hit: a screen-size box for `$78` frames, on every other frame.
 
@@ -34,7 +34,7 @@ Flies at $0200 (`$08:E6C4` is called each frame), sticks when it meets terrain o
 
 ## Charged Magnet Mine (shot 16)
 
-Code: `update_charged_magnet_mine` (`$08:E57F`). Flies at $0080, steered up and down with the pad. It eats enemy shots: 16 of them make it bigger, 32 bigger still (`$37` counts). With the body armour each one eaten also adds to the giga crush energy. It pulls every enemy that can be hurt towards itself (`pull_enemies`).
+Code: `update_charged_magnet_mine` (`$08:E57F`). Flies at $0080, steered up and down with the pad. It eats enemy shots: 16 of them make it bigger, 32 bigger still (`$37` counts). With the body armour each one eaten also adds to the giga crush energy. It pulls enemy shots whose `$28` is not zero towards itself, 5 pixels across and 3 down or up per frame (`pull_enemy_shots`).
 
 ## Speed Burner (shots $0E, $23, effect $06)
 
@@ -42,4 +42,4 @@ Flies at $0500. Every fourth frame, if the ground is just below, it drops a flam
 
 ## Charged Speed Burner (shot $17)
 
-Sits on the player while the player sub state is $5C or $5E. Drawn every other frame, with a palette per frame. In water it is hidden, the player stops being invulnerable, and puffs appear.
+Sits on the player while the player sub state is $5C or $5E. Drawn every frame, with a palette per frame. It can hit on every other frame. In water it is hidden, the player stops being invulnerable, and puffs appear.

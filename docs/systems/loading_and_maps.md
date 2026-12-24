@@ -9,7 +9,7 @@
 
 ## Map drawing
 
-- `select_front_layer` and `select_back_layer` fill `$1FDE` to `$1FEF`: VRAM base, position, last position, block list, 16 x 16 block data, layout.
+- `select_front_layer` and `select_back_layer` fill `$1FDE` to `$1FEE`: VRAM base, position, last position, block list, 16 x 16 block data, layout.
 - `draw_front_edges` and `draw_back_edges` draw a new row or column when the position passes an 8 pixel line. `redraw_front_block` updates one 16 x 16 block at the point `$00`, `$02` if it is near the screen.
 
 ## Palettes and helpers
@@ -23,19 +23,19 @@
 
 ## Changing blocks in play and other helpers
 
-- `change_blocks_at` ($2A:A811): A is a patch number for the stage, `$002C`/`$002E` the origin in pixels. `change_blocks` ($2A:A800) uses origin 0. Patch lists start at `$04:DE24`, one per stage. A patch writes 16-pixel blocks to `wram_block_map`, and the ones near the screen are also sent to VRAM through the long queue. Bit 0 of a patch's first word picks the back layer. Each run holds a length with a direction bit (across or down), X, Y and an offset to the block numbers.
+- `change_blocks_at` ($2A:A811): A is a patch number for the stage, `$002C`/`$002E` the origin in pixels. `change_blocks` ($2A:A800) uses origin 0. Patch lists start at `$04:DE24`, one per stage. A patch writes 16-pixel blocks to `wram_block_map`, and the ones near the screen are also sent to VRAM through the long queue. Bit 0 of a patch's first byte picks the layer: set is front, clear is back. Each run holds a length with a direction bit (across or down), X, Y and an offset to the block numbers.
 - `spawn_debris_tinted` ($2A:D034): makes effect 37 at the object. Y is the piece number (bit 7 is added), `$0000` is added to its attributes.
 - `zero_step_anim` ($29:C7A7) is only `jsl step_anim : rts`. The other callers are in the Zero code.
 - `find_touching_shot` ($2A:D001): the first player shot over the hitbox. Returns A = 1 with its type in `wram_hit_shot_type`, or 0. No damage.
 - `check_in_range` ($2A:CD59): carry clear when the object is within `$0000` by `$0002` of the point `$0004`,`$0006`.
 - `move_by_angle` ($2A:D9E3, long at $2A:D9DF): Cx4 polar call with the angle in `$7F80` and speed in `$7F83`, then moves the object.
-- `limit_x_speed` ($2A:E5E4): clamps the speed to A. After a clamp it clears the low byte of the speed.
+- `limit_x_speed` ($2A:E5E4): clamps a rightward speed to A. With a positive A a leftward speed is never clamped, so Sigma's dash is limited only to the right. After a clamp it clears the low byte of the speed.
 - `move_slow_down_x` ($29:B754) / `move_speed_up_x` ($29:B75A): X acceleration against or with the direction of travel.
 
 ## Camera zone (small object 0)
 
-The stage and param pick a record: right, left, bottom, top, then a list of numbers ending in 0. While the player is inside, each number picks a pair (address, value) at `$02:FAE4` that is written, so a zone can set any camera limit. The object goes when the box is more than 64 pixels off the screen.
+The stage and param pick a record: right, left, bottom, top, then a list of numbers ending in 0. While the player is inside, each number picks a pair (address, value) at `$02:FAE4` that is written, so a zone can set any camera limit. The object goes when the box is more than 64 pixels off the left, right or top of the screen, or 96 below it.
 
 ## Water surface (effect $20)
 
-Keeps its level in `OBJ_ANIM_STEP`: `$1F40` when set, else by player x from a table at `$06:EAD9`. Scrolls layer 3 to it unless a message is up. In stage $0A a message removes it.
+Keeps its level in `OBJ_ANIM_STEP`: `$1F40` when set, else by player x from a table at `$06:EAD9` when player y is `$0400` or more; stage `$0A` always uses `$02E2`. Scrolls layer 3 to it unless a message is up. In stage $0A a message removes it.

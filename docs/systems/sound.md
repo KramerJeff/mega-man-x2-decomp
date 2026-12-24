@@ -14,7 +14,7 @@ The sound CPU (SPC700) has its own 64 KB of RAM. The game sends it the driver, s
 | `$01` | sound effects every stage has | `$1870` |
 | `$02` | samples every stage has: directory, instruments, samples | `$3900`, `$39C8`, `$3AF4` |
 | `$11-$4C` | one song each | `$0DD0` |
-| `$4D-$56` | one or two extra samples each | from `$39A8`, `$3AC4`, `$9804` |
+| `$4D-$56` | one extra sample each | from `$39A8`, `$3AC4`, `$9804` |
 | `$57-$63` | extra effects for a stage or boss | `$1952`, `$3400` |
 
 `$2A` and `$32` to `$4C` are silent songs of 18 bytes.
@@ -23,7 +23,7 @@ The sound CPU (SPC700) has its own 64 KB of RAM. The game sends it the driver, s
 
 ## Playing a song
 
-`sound_play_song` (`$00:8465`) takes a song number from `$10` to `$31`. `song_record_offsets` gives the place in `song_records`: the song's upload, then the uploads it needs, then `$FF`. The extra uploads go first with command `$F9`, then the song with `$FA`, which also starts it. The number of the loaded song is kept in `$7E:FFFD`. Song `$2B` plays upload `$19` with other samples.
+`sound_play_song` (`$00:8465`) takes a song number from `$10` to `$31`. `song_record_offsets` gives the place in `song_records`: the song's upload, then the uploads it needs, then `$FF`. The extra uploads go first with command `$F9`, then the song with `$FA`, which also starts it. The upload number of the loaded song is kept in `$7E:FFFD`. Song `$2B` plays upload `$19` with other samples.
 
 Bosses with their own effects send them with `sound_upload_long` (`$00:849D`).
 
@@ -38,7 +38,7 @@ Bosses with their own effects send them with `sound_upload_long` (`$00:849D`).
 | below `$F0` | plays that effect; the parameter is the pan, 0 in the centre | `sound_queue`, `sound_queue_at_object_long` |
 | `$F0` | stops everything | `sound_stop_all` |
 | `$F1`, `$F2` | stop the effects, or the music | |
-| `$F3`, `$F4` | pause and carry on | |
+| `$F3`, `$F4` | pause the music and carry on; effects still play | |
 | `$F5`, `$F6` | fade in, fade out | `sound_fade_out` |
 | `$F7`, `$F8` | stereo, mono | |
 | `$F9`, `$FA` | listen for an upload; `$FA` then starts the song | `sound_upload` |
@@ -58,7 +58,7 @@ An effect is a priority, then eight track pointers, one per voice. A voice takes
 
 ## Tracks
 
-A song is eight track pointers, voice 7 first. A byte of `$20` or more is a note: the top 3 bits pick a length from `$089D`, the low 5 the pitch, 0 being a rest. A byte below `$20` is a command. Its handler is in the table at `$08F0`.
+A song is eight track pointers, voice 7 first. A byte of `$20` or more is a note: the top 3 bits pick a length from `$08A4`, from `$089D` for triplets, or from `$08AB` for a dotted note; the low 5 bits are the pitch, 0 being a rest. A byte below `$20` is a command. Its handler is in the table at `$08F0`.
 
 | Byte | Arguments | Does |
 | --- | --- | --- |

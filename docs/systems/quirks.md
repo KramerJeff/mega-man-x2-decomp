@@ -12,7 +12,7 @@ These are in the ROM itself. The disassembly keeps them, and the C port must cop
 
 ## Leftover calls: `$01:FBD8`
 
-The object at `$01:FBD8` calls five addresses that are now in the middle of other instructions (`$01:FC2B`, `$01:FC2E`, `$01:FC31`, `$01:FC34`, `$01:FC4C`). They are listed as `stale_calls` in `config/hints.yaml`, and no log has reached them.
+The object at `$01:FBD8` has five calls (at `$01:FC2B`, `$01:FC2E`, `$01:FC31`, `$01:FC34`, `$01:FC4C`) to addresses that now hold unrelated code or data: `$01:DC64`, `$01:DDF6`, `$01:DEE9`, `$01:DF05`, `$01:DC9C`. They are listed as `stale_calls` in `config/hints.yaml`, and no log has reached them.
 
 ## Unused routines
 

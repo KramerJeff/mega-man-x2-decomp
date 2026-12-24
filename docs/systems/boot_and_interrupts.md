@@ -69,7 +69,7 @@ After slot 5 it clears `$09CE`, so the frame counts as done, and then looks at s
 | `task_wait` `$00:816B` | Waits A frames. The long form is `$00:8180` |
 | `task_yield_if_late` `$00:8184` | For slot 6: returns at once unless NMI has set bit 7 of `$09CE` |
 
-The waiting routines keep X, Y and the flags. A is lost.
+`task_yield` and `task_wait` keep X, Y and the flags and lose A. `task_yield_if_late` also makes A 8-bit and changes N, V and Z.
 
 The data bank and direct page are not saved. A task wakes up with whatever the last task left, so nearly all tasks wait only while the data bank is `$06`. The intro scenes in banks `$18` and `$19` do not. The logs show `$00:B293` and `$00:B30E` waking with bank `$18`; both set the bank again on the next instruction.
 
@@ -86,7 +86,7 @@ A lag frame is one where the tasks have not finished: `$09CE` or `$09D0` is not 
 
 | `$09D1` | Mode |
 | --- | --- |
-| 0, 2 | Normal: video updates, HDMA on from `$C4`, and a copy of 0x50 bytes from `$0952` to `$0902`. All of it is skipped on a lag frame |
+| 0, 2 | Normal: video updates, HDMA on from `$C4`, and, when `$C4` is not 0, a copy of 0x50 bytes from `$0952` to `$0902`. All of it is skipped on a lag frame |
 | 4 | `nmi_mode_split`: video updates even on a lag frame, only BG3 shown, all scrolls zero, `$80` in `$09D2`, and an IRQ set for line `$47` |
 
 `$09D5` would force mode 4. No write to it was found, and no place that sets `$09D1` to 4 was found. `$00:9008` and `$00:996F` copy `$D6` there.
@@ -136,6 +136,6 @@ Pad 1 is left alone while the low byte of `$1F63` is not zero.
 - it sends only when `APUIO2` equals the counter in `$7E:FFFE`, then adds one to the counter;
 - the parameter goes to `APUIO1` and the command to `APUIO0`;
 - commands `$F0` to `$FD` also clear `APUIO2` and put the parameter in `APUIO3`;
-- commands `$FE` and `$FF` clear `APUIO2` and put 2 in `APUIO1` and `APUIO3`.
+- commands `$FE` and `$FF` clear `APUIO2` and put 2 in `APUIO3`; `APUIO1` keeps the parameter.
 
 `$00:851E` works out the parameter from how far the object is from the player: half of `$05 - $09DD`, held between -127 and 127.
