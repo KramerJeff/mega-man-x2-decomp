@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from tools.cx4_trace import trace_cx4
+from tools.sound import trace_sound
 from tools.decode import decode, instr_size
 from tools.flag_flow import KEPT, FlagFlow, apply
 from tools.hints import CodePointer, CodeTable, DataPointer, DataPointerHalves, Entry, HALF_LOADS, POINTER_MNEMONICS, Hints, JumpTable, expand_long_record_pointers, expand_record_pointers, load_hints, load_project_hints, parse_addr
@@ -85,6 +86,7 @@ class CodeMap:
     kept_callees: set = field(default_factory=set)
     ram_blocks: RamBlocks = field(default_factory=RamBlocks)
     cx4: object = None
+    sound: object = None
 
     def add_table(self, use):
         known = self.tables.get(use.table)
@@ -300,6 +302,8 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
     walked = walk_tables(rom, hints.pointer_tables)
     cm.pointer_bytes.update(walked.split)
     cm.distances = walked.distances
+    if hints.sound:
+        cm.sound = trace_sound(rom, hints.sound[0], cm.distances)
     logged_words = [(at, 3 if bank is None else 2, bank) for at, bank in walked.sites.items()]
     logged_words += [(at, 3, None) for at in logged.longs] + [(at, 2, bank) for at, bank in logged.words.items()]
     for at, size, bank in logged_words:

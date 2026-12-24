@@ -9,12 +9,14 @@
 | Stops | 0 |
 | Conflicts | 0 |
 | Skipped overlapping instructions | 0 |
-| Unplaced symbols | 0 |
+| Unplaced symbols | 1 |
 | Raw branch operands | 0 |
 | Raw jumps | 0 |
 | Raw indirect jumps | 0 |
 | Cx4 instructions | 3051 |
 | Raw Cx4 words | 0 |
+| Sound driver instructions | 1275 |
+| Raw sound words | 0 |
 | Raw table words | 0 |
 | Raw data refs | 0 |
 | Tables skipped | 0 |

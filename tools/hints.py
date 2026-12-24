@@ -8,6 +8,7 @@ from tools.offset_words import FORMS
 from tools.rom import canonical, fmt_addr, is_rom_address, parse_snes_addr, pc_or_none
 from tools.logged_pointers import LoggedPointers, load_pointers
 from tools.pointer_tables import FORMS as POINTER_FORMS, TABLES as POINTER_LISTS
+from tools.sound import KINDS, Driver, SoundMap
 from tools.structs import SNAKE_CASE, load_project_structs
 
 
@@ -195,6 +196,7 @@ class Hints:
     pointer_bytes: list = field(default_factory=list)
     logged_pointers: LoggedPointers = field(default_factory=LoggedPointers)
     cx4_programs: list = field(default_factory=list)
+    sound: list = field(default_factory=list)
 
 
 def parse_addr(value):
@@ -232,8 +234,10 @@ ITEM_KEYS = {
     "indexed_bases": ("at", "symbol"),
     "ram_code": ("source", "run", "size"),
     "cx4_programs": ("at", "words", "entries"),
+    "sound": ("table",),
 }
 OPTIONAL_KEYS = {
+    "sound": ("driver", *KINDS),
     "offset_tables": ("form",),
     "pointer_tables": ("to", "bank", "count"),
     "code_tables": ("stride", "long"),
@@ -415,6 +419,24 @@ def _cx4_program(where, item):
             raise ValueError(f"{where}: entry {fmt_addr(entry)} is not a word of the program")
     _check_unique("cx4_programs", entries)
     return Cx4Program(start, words, entries)
+
+
+def _sound(where, item):
+    def listed(key, value):
+        if not isinstance(value, list):
+            raise ValueError(f"{where}: {key} must be a list of addresses")
+        return tuple(_bounded(where, key, _addr(where, key, a), 0xFFFF) for a in value)
+
+    driver = None
+    if "driver" in item:
+        raw = item["driver"]
+        if not isinstance(raw, dict) or not {"at", "entries"} <= set(raw) <= {"at", "entries", "code_tables", "data"}:
+            raise ValueError(f"{where}: driver needs at and entries, and may have code_tables and data")
+        tables = tuple((_addr(where, "code_tables", t["at"]), _positive(where, t, "count")) for t in raw.get("code_tables", []))
+        driver = Driver(_addr(where, "at", raw["at"]), listed("entries", raw["entries"]), tables, listed("data", raw.get("data", [])))
+    kinds = {kind: listed(kind, item[kind]) for kind in KINDS if kind in item}
+    _check_unique("sound", [a for found in kinds.values() for a in found])
+    return SoundMap(canonical(_addr(where, "table", item["table"])), driver, **kinds)
 
 
 def check_ram_code_overlaps(blocks):
@@ -677,6 +699,9 @@ def load_hints(path):
     cx4_programs = [_cx4_program(where, item) for where, item in _items(raw, "cx4_programs")]
     if len(cx4_programs) > 1:
         raise ValueError("cx4_programs: only one program is supported")
+    sound = [_sound(where, item) for where, item in _items(raw, "sound")]
+    if len(sound) > 1:
+        raise ValueError("sound: only one upload table is supported")
     inline_args = {}
     for key, count in _mapping(raw, "inline_args").items():
         callee = canonical(_addr("inline_args", "address", key))
@@ -752,6 +777,7 @@ def load_hints(path):
         stale_calls=stale_calls,
         unused_code=unused_code,
         cx4_programs=cx4_programs,
+        sound=sound,
     )
 
 

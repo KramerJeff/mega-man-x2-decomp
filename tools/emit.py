@@ -5,6 +5,7 @@ from functools import cached_property
 
 from tools import emit_cx4
 from tools.cx4_decode import macro_lines
+from tools.sound import SWAP, sound_lines
 from tools.emit_data import (
     ABSOLUTE_DATA_MODES,
     ABSOLUTE_JUMPS,
@@ -91,6 +92,7 @@ class Emitted(list):
     raw_data_refs = 0
     raw_indirect = 0
     cx4_raw_words = 0
+    raw_sound_words = 0
     data_labels = 0
     raw_data_ref_sites = ()
     ram_operands = 0
@@ -721,6 +723,11 @@ class Plan:
     tables: object
 
 
+def _sound_lines(rom, sound, written):
+    lines, written.raw_sound_words = sound_lines(rom, sound)
+    return lines
+
+
 def _plan(rom, cm, symbols, assets, mark, structs=None):
     written = Emitted()
     placed = _place(rom, cm, symbols)
@@ -811,6 +818,9 @@ def _plan(rom, cm, symbols, assets, mark, structs=None):
         emit_cx4.check_clear(cm.cx4, placed.covered, table_lines, data_names)
         table_lines.update(cx4_lines)
         data_names.update(cx4_names)
+    if cm.sound:
+        for start, line in _sound_lines(rom, cm.sound, written).items():
+            table_lines[start] = line
     for at, target in cm.distances.items():
         table_lines[at] = (3, f"dl {data_names[target]}-${at >> 16:02X}8000")
     for at, (target, shift) in cm.pointer_bytes.items():
@@ -959,6 +969,7 @@ def emit(rom, cm, symbols, out_dir, assets=(), mark=None, plan=None, structs=Non
     main = (
         ["lorom"]
         + (['incsrc "cx4.asm"'] if cm.cx4 else [])
+        + ([SWAP] if cm.sound else [])
         + (['incsrc "hardware.asm"'] if written.hardware_defs else [])
         + (['incsrc "structs.asm"'] if written.struct_defs else [])
         + [f"{n} = ${a:06X}" for n, a in sorted(written.ram_defs.items(), key=lambda kv: kv[1])]

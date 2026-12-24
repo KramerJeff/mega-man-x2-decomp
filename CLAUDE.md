@@ -6,7 +6,7 @@ Turn Mega Man X2 (USA) (sha1 637079014421563283cded6aeaa0604597b2e33c) into a by
 The plan is `docs/ROADMAP.md`. Read it before starting a phase.
 
 ## Status
-Phases 0, 1, 3, 4 and 5 are done: all 65816 and Cx4 code is source, and every bank with room can move. Phase 2 still lacks a full playthrough movie and the comparison with the recomp's list. Phase 6 (sound) is next.
+Phases 0, 1, 3, 4, 5 and 6 are done: all 65816, Cx4 and sound driver code is source, songs and effects have labelled tracks, and every bank with room can move. Phase 2 still lacks a full playthrough movie and the comparison with the recomp's list. Phase 7 (names, structs, notes) is next.
 
 ## Environment
 - Python: `C:\Users\jeffk\AppData\Local\Programs\Python\Python312\python.exe` (call by full path; `python` on PATH is a Store stub).

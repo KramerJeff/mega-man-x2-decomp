@@ -141,7 +141,9 @@ Result: raw data refs 0. With an extra byte in every bank that has room, all 23 
 
 Exit: raw data refs 0. One ROM with an extra byte in every bank that has room plays the full movie the same as the original.
 
-### Phase 6: sound (1 day)
+### Phase 6: sound (done 2026-12-23)
+
+Result: the driver is a later version of X1's (2,559 of 2,783 bytes are the same) and is source. Uploads are read from the ROM's own table, and no sound pointer is raw. Notes are in `docs/systems/sound.md`.
 
 1. Find the upload routine and table. Compare bank `$09` with X1's driver.
 2. Port `spc_decode`, `spc_trace`, `emit_spc`, `spc_track`. The driver becomes source.
@@ -188,5 +190,5 @@ Exit: every routine is in C, and the full playthrough movie from Phase 2 matches
 
 ## Open questions
 
-- Is the X2 sound driver the X1 driver? Answered in Phase 6, step 1.
+- Is the X2 sound driver the X1 driver? Yes, a later version of it (`docs/systems/sound.md`).
 

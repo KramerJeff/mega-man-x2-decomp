@@ -56,6 +56,8 @@ def report(rom, cm, symbols, emitted, with_suggest=True, layout=()):
         "raw_indirect": emitted.raw_indirect,
         "cx4_instructions": len(cm.cx4.ops) if cm.cx4 else 0,
         "cx4_raw_words": emitted.cx4_raw_words,
+        "sound_instructions": len(cm.sound.driver.instrs) if cm.sound and cm.sound.driver else 0,
+        "raw_sound_words": emitted.raw_sound_words,
         "raw_table_words": emitted.raw_table_words,
         "raw_data_refs": emitted.raw_data_refs,
         "tables_skipped": emitted.tables_skipped,
@@ -90,6 +92,8 @@ def render_markdown(r):
     lines.append(f"| Raw indirect jumps | {r['raw_indirect']} |")
     lines.append(f"| Cx4 instructions | {r['cx4_instructions']} |")
     lines.append(f"| Raw Cx4 words | {r['cx4_raw_words']} |")
+    lines.append(f"| Sound driver instructions | {r['sound_instructions']} |")
+    lines.append(f"| Raw sound words | {r['raw_sound_words']} |")
     lines.append(f"| Raw table words | {r['raw_table_words']} |")
     lines.append(f"| Raw data refs | {r['raw_data_refs']} |")
     lines.append(f"| Tables skipped | {r['tables_skipped']} |")
