@@ -154,6 +154,7 @@ static void add_jump(Facts *facts, uint32_t place) {
 void facts_op(Facts *facts, const Cpu *cpu) {
     if (cpu->intWanted || cpu->resetWanted || cpu->waiting || cpu->stopped) {
         facts->reader = NOWHERE;
+        facts->jump_from = NOWHERE;
         return;
     }
     facts->reader = ((uint32_t)cpu->k << 16) | cpu->pc;

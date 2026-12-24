@@ -71,6 +71,14 @@ def test_vector_reads_are_not_data(console, tmp_path):
     assert 0x00FFEA not in facts.reads
 
 
+def test_an_interrupt_after_a_jump_is_not_a_jump(console, tmp_path):
+    program = "18FBA9818D00426C0590"
+    more = [(0x1005, b"\x07\x80"), (0x7FEA, b"\x00\x81"), (0x100, b"\x40")]
+    facts = logged(console, tmp_path, program, more, frames=5)
+    assert 0x008100 in facts.ops
+    assert facts.jumps == {(0x008007, 0x008007)}
+
+
 def test_merge():
     first, second = Facts(), Facts()
     first.reads[1] = {2}
