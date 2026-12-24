@@ -23,15 +23,19 @@ def _chunk(kind, data):
 
 
 def write_png(path, shots, columns=1):
+    write_image(path, shots, WIDTH, HEIGHT, columns)
+
+
+def write_image(path, shots, width, height, columns):
     columns = min(columns, len(shots))
     rows = -(-len(shots) // columns)
-    blank = bytes(WIDTH * 3)
+    blank = bytes(width * 3)
     lines = bytearray()
     for row in range(rows):
         across = shots[row * columns : (row + 1) * columns]
-        for y in range(HEIGHT):
-            start = y * WIDTH * 3
-            lines += b"\0" + b"".join(shot[start : start + WIDTH * 3] for shot in across) + blank * (columns - len(across))
-    header = struct.pack(">IIBBBBB", WIDTH * columns, HEIGHT * rows, 8, 2, 0, 0, 0)
+        for y in range(height):
+            start = y * width * 3
+            lines += b"\0" + b"".join(shot[start : start + width * 3] for shot in across) + blank * (columns - len(across))
+    header = struct.pack(">IIBBBBB", width * columns, height * rows, 8, 2, 0, 0, 0)
     with open(path, "wb") as file:
         file.write(b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + _chunk(b"IDAT", zlib.compress(bytes(lines))) + _chunk(b"IEND", b""))
