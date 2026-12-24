@@ -9,6 +9,9 @@ The game rewritten in portable C11 under `port/`. Each routine is proved by runn
 | `port/include/machine.h` | `Game`: work RAM, ROM, the registers a routine takes and gives back, and the hooks to the hardware |
 | `port/include/game.h` | reading and writing RAM, object fields, ROM and hardware registers |
 | `port/src/` | the game. One C file per file in `asm/`, at the same path |
+| `port/cx4/`, `port/sound/` | the Cx4 program and the sound driver |
+| `port/play/` | what the whole game needs around it: tasks, time, sound, and the ROM beside it |
+| `port/window/main.c` | the window, keyboard and speaker of `mmx2.exe` |
 | `port/host/shadow.c` | the checker |
 | `tools/port.py` | finds the ported routines, writes the headers and builds the library |
 | `tools/port_project.py` | what the disassembly knows about each routine |
@@ -23,7 +26,7 @@ The game rewritten in portable C11 under `port/`. Each routine is proved by runn
 1. A movie plays in the emulator. When the game reaches the start of a ported routine, the whole console is saved.
 2. The original routine runs until it returns. The result is kept.
 3. The console is loaded back and the C routine runs.
-4. These must match: all work RAM, video RAM, colours, sprites, the Cx4's memory, the DMA channels, the sound ports, the video and colour addresses and the direct page. So must every register and flag that some caller reads.
+4. These must match: all work RAM, video RAM, colours, sprites, the Cx4's memory, the DMA channels, the sound ports, the video and colour addresses, the direct page and the data bank. So must every register and flag that some caller reads.
 5. The console is loaded back and the game goes on, so a check never changes the game.
 
 Two things are held still during a check: HDMA is off, and a Cx4 program that was already running is finished first. C code always finds the Cx4 done, because the port has no clock to wait for.
@@ -43,6 +46,44 @@ Movies do not reach every branch. After each check the RAM bytes the routine has
 ## Routines that wait
 
 A menu or a scene hands control to the other tasks with `task_yield` or `task_wait` and goes on a frame later. For these the original runs first, with the other tasks and the interrupts in between. The console is saved before and after each wait. The C routine must then reach the same wait with the same memory, and goes on from the state after it. `task_end` never comes back. A task that loops for ever is checked for its first 24 waits.
+
+## The Cx4 program
+
+`port/cx4/` holds the chip's own program in C, and `port/include/chip.h` what it works on: the chip's RAM, the ROM and `r0` to `r15`. `python -m tools.port_chip [FILES ...]` plays movies, and each time the game starts the chip it runs the emulated chip and the C from the same state. Then it does the same with changed registers and RAM. All of the chip's RAM must match, and the registers the routine names in `CHIP_JOB(name, outputs)`: those that hold a result. The other registers hold leftovers.
+
+## The sound driver
+
+`port/sound/` holds the sound driver in C, and `port/include/sound.h` what it works on: the sound CPU's RAM, the four ports and the sound chip's registers. Its state stays where the original keeps it, so all of sound RAM can be compared. `python -m tools.port_sound` does this in two ways:
+
+- It loads every song and effect set into sound RAM, and runs the original and the C one tick or command at a time from the same state. It also sends random commands and changes voice state.
+- It plays movies, and checks every tick, command and upload the game makes.
+
+RAM, the writes to the sound chip and the answers on the ports must match. Left out are `$A0-$AF`, `$B3` and `$C4`, which every tick and command sets before use, and the stack. During an upload the echo area is left out too, because the chip writes there.
+
+## The whole game
+
+`python -m tools.play_port --build` makes `build/port/play/mmx2.exe`. Run it with the path of the ROM.
+
+| Key | Button | Key | Button |
+| --- | --- | --- | --- |
+| arrows | direction pad | `C` | A (dash) |
+| `Z` | B (jump) | `S` | X |
+| `X` | Y (shoot) | `A`, `D` | L, R |
+| Enter | Start | right Shift | Select |
+
+Esc ends it. `--verify` runs the ROM beside it and stops at the first difference. `--frames N` ends it after N frames, `--hidden` opens no window.
+
+The game, the Cx4 program and the sound driver run in C. LakeSnes supplies only the picture chip, DMA and the sound chip. Its sound CPU runs the console's boot ROM until the game has sent its driver; then it stops, and the C driver starts.
+
+Each task is a Windows fiber, a thread that only switches when told. `port/play/tasks.c` holds the scheduler and the waits, because the original does them by swapping stacks.
+
+The original empties its stack when the player skips the intro or goes back to the title. The C calls the title screens again from inside, so each return uses a little more of the task's 1 MB stack: an estimated 100 to 200 bytes, enough for thousands of returns.
+
+`python -m tools.play_port [--movies ...]` checks this. It runs the C game and the ROM beside each other, and compares after every interrupt and every frame: work RAM, video RAM, colours, sprites, Cx4 RAM, the direct page and the data bank. Three things differ from a real console:
+
+- Game logic takes no time, on both sides. So the slowdown of the real game does not happen, and a movie does not reach the same places as on the normal emulator. Stage movies hold the stage number from the first frame, or the game would load the stage before the movie picks it.
+- Both sides run the original sound driver, for the same number of cycles. The C driver has its own check.
+- Not compared: `$0000-$001F`, the stacks, the saved stack pointers, and the parameter of a queued sound command that has none. The original leaves a stray value there.
 
 ## Rules
 

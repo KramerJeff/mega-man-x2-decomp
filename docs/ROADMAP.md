@@ -169,7 +169,9 @@ Exit: named routines 100%, named data labels 100%, one note per system.
 
 Exit: every "Done" line at the top of this file holds, except the C port line.
 
-### Phase 9: behavioural C port (5 to 6 days)
+### Phase 9: behavioural C port (all but the playthrough movie, 2026-12-24)
+
+Result: every entry point, the Cx4 program and the sound driver are in C. The game matches the ROM on all 143,058 frames of the 23 movies. The exit asks for a full playthrough movie, which does not exist yet: the stage and ending movies use pokes. Routines that still differ in made-up states are in `docs/OPEN_ISSUES.md`.
 
 A C port cannot match bytes. It is proved by playing in step with the ROM.
 
