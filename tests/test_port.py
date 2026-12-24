@@ -316,6 +316,75 @@ def test_a_random_index_past_the_end_of_a_table_is_not_counted(tmp_path):
     source = "ROUTINE(count_up) { uint8_t i = ram8(g, 0x41u); set_ram8(g, 0x44u, i < 8u ? 0x55u : 0u); }\n"
     options = dict(start=START + LOOP[:3] + bytes([0x80, 0xFB]), more=[(0x200, b"\x55" * 0x200)], tries=60, code={0x8100, 0x8102, 0x8105, 0x8107})
     assert check_one(tmp_path / "a", read, source, **options).different > 0
-    found = check_one(tmp_path / "b", read, source, labels={0x8200, 0x8208}, **options)
+    found = check_one(tmp_path / "b", read, source, ends={0x8102: 0x8208}, **options)
     assert found.different == 0
     assert found.outside > 0
+
+
+def test_a_jump_index_past_its_table_is_not_counted_even_if_it_lands_well(tmp_path):
+    table = bytes([0xA6, 0x41, 0x7C, 0x00, 0x82])
+    more = [(0x200, b"\x30\x81" + b"\x40\x81" * 128), (0x130, b"\x60"), (0x140, bytes([0xE6, 0x50, 0x60]))]
+    code = {0x8100, 0x8102, 0x8130, 0x8140, 0x8142}
+    found = check_one(tmp_path, table, "ROUTINE(count_up) { if (ram8(g, 0x41u) == 2u) { set_ram8(g, 0x50u, (uint8_t)(ram8(g, 0x50u) + 1u)); } }\n", more=more, tries=60, code=code, jumps={0x8102: [0x8130, 0x8140]}, ends={0x8102: 0x8204})
+    assert found.different == 0
+    assert found.outside > 0
+
+
+def test_a_random_pointer_into_scratch_is_not_counted(tmp_path):
+    source = "ROUTINE(follow) { uint16_t at = ram16(g, 0x41u); set_ram8(g, 0x44u, at != 0u && at < 0x20u ? 9u : mem8(g, at)); }\n"
+    found = check_one(tmp_path, WILD, source, start=START + WILD_LOOP, routines=WILD_ROUTINES, tries=200, code=WILD_CODE, reads_rom={0x8102})
+    assert found.same > 60
+    assert found.different == 0
+
+
+RAM_LOOP = b"".join(bytes([0xA9, value, 0x8F, 0x00 + i, 0x20, 0x7E]) for i, value in enumerate([0xE6, 0x44, 0x20, 0x06, 0x20, 0x6B, 0xE6, 0x45, 0x60]))
+RAM_ROUTINES = [Routine("outer", 0x008200, True, True, None, "rtl"), Routine("inner", 0x008206, True, True, None, "rts")]
+
+
+def test_a_routine_that_runs_from_ram_is_found(tmp_path):
+    block = bytes([0xE6, 0x44, 0x20, 0x06, 0x20, 0x6B, 0xE6, 0x45, 0x60])
+    source = "ROUTINE(outer) { set_ram8(g, 0x44u, (uint8_t)(ram8(g, 0x44u) + 1u)); inner(g); }\n"
+    found = check_one(tmp_path, b"\x60", source, start=START + RAM_LOOP + bytes([0x22, 0x00, 0x20, 0x7E, 0x80, 0xFA]), routines=RAM_ROUTINES, more=[(0x200, block)], ram_code=[(0x008200, 0x7E2000, 9)], tries=20, code={0x8200, 0x8202, 0x8205, 0x8206, 0x8208})
+    assert found.same >= 60
+    assert found.different == 0
+
+
+def test_a_routine_that_ends_an_interrupt_is_checked(tmp_path):
+    handler = bytes([0xE6, 0x44, 0x40])
+    loop = bytes([0x4B, 0xF4, 0x12, 0x80, 0x08, 0x4C, 0x00, 0x81, 0x80, 0xF6])
+    found = check_one(tmp_path, handler, "ROUTINE(count_up) { set_ram8(g, 0x44u, (uint8_t)(ram8(g, 0x44u) + 1u)); }\n", start=START + loop)
+    assert found.same > 5
+    assert found.different == 0
+
+
+def test_the_cx4_registers_are_compared(tmp_path):
+    write = bytes([0xEE, 0x80, 0x7F, 0xA9, 0x07, 0x8D, 0x81, 0x7F, 0x60])
+    found = check_one(tmp_path, write, "ROUTINE(count_up) { reg_write8(g, 0x7F80u, (uint8_t)(reg_read8(g, 0x7F80u) + 1u)); }\n", start=START + LOOP[:3] + bytes([0x80, 0xFB]))
+    assert found.different > 0
+    assert "Cx4 register" in found.message
+
+
+def test_a_forgotten_data_bank_is_seen(tmp_path):
+    found = check_one(tmp_path, bytes([0xA9, 0x18, 0x48, 0xAB, 0x60]), "ROUTINE(count_up) { (void)g; }\n")
+    assert found.different > 0
+    assert "data bank is" in found.message
+
+
+def test_a_changed_data_bank_can_be_right(tmp_path):
+    found = check_one(tmp_path, bytes([0xA9, 0x18, 0x48, 0xAB, 0x60]), "ROUTINE(count_up) { g->db = 0x18u; }\n")
+    assert found.same > 0
+    assert found.different == 0
+
+
+def test_a_wrong_data_bank_at_a_wait_is_seen(tmp_path):
+    found = check_job(tmp_path, JOB, "ROUTINE(job) { set_ram8(g, 0x40u, 1u); g->db = 0x18u; pause(g); set_ram8(g, 0x41u, ram8(g, 0x50u)); }\n")
+    assert found.different > 0
+    assert "at wait 1" in found.message
+
+
+def test_a_right_data_bank_at_a_wait_is_right(tmp_path):
+    code = bytes([0xA9, 0x18, 0x48, 0xAB]) + JOB
+    source = "ROUTINE(job) { g->db = 0x18u; set_ram8(g, 0x40u, 1u); pause(g); set_ram8(g, 0x41u, ram8(g, 0x50u)); }\n"
+    found = check_job(tmp_path, code, source)
+    assert found.same > 0
+    assert found.different == 0, found.message

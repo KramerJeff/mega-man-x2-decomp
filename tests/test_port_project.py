@@ -50,6 +50,7 @@ def test_the_project_knows_every_routine():
     assert set().union(*map(set, project.bodies.values())) == project.code
     assert by_name["fade_in"].task == "may_wait"
     assert by_name["set_anim"].task == "none"
+    assert (0x088000, 0x7E2000, 0x5DE) in project.ram_code
     assert {"drop_health", "take_hit", "play_loop"} <= set(by_name)
     assert project.names["TASK_WAIT_LAYER_3"] == 0x009371
     assert by_name["load_palette_set"].wide_index
@@ -83,12 +84,34 @@ def test_code_that_nothing_calls_or_enters_is_a_routine():
     assert 0x8010 not in never_entered(cm)
 
 
-def test_a_label_inside_a_table_that_was_read_across_is_no_end():
+def ends_of(code, labels, reads=(), bodies=None):
+    from tests.helpers import make_rom
+    from tools.hints import Hints
     from tools.port_project import table_ends
+    from tools.trace import Entry, trace
 
-    reads = {(0x8100, 16, 0x8000), (0x8200, 16, 0x8010)}
-    bases = {0x8000: 0x8100, 0x8010: 0x0000}
-    assert table_ends({0x8100, 0x8108, 0x8110, 0x8204}, reads, bases) == {0x8100, 0x8110, 0x8204}
+    cm = trace(make_rom({0x8000: bytes.fromhex(code)}), [Entry(0x8000, True, False)], Hints())
+    return table_ends(cm, bodies or {"one": tuple(cm.instrs)}, labels, set(reads))
+
+
+def test_a_table_ends_at_the_next_label():
+    assert ends_of("BD 00 81 60", {0x068100: "first", 0x068110: "second"}) == {0x8000: 0x068110}
+
+
+def test_a_table_that_starts_at_one_ends_at_the_label_after_it():
+    assert ends_of("BD FF 80 60", {0x068100: "first", 0x068110: "second"}) == {0x8000: 0x068110}
+
+
+def test_tables_read_in_one_routine_may_overlap():
+    assert ends_of("BD 00 81 BD 40 81 60", {0x068100: "sine", 0x068140: "cosine", 0x068180: "next"}) == {0x8000: 0x068180, 0x8003: 0x068180}
+
+
+def test_the_children_of_a_table_belong_to_it():
+    assert ends_of("BD 00 81 60", {0x068100: "moves", 0x068110: "moves_00", 0x068120: "moved"}) == {0x8000: 0x068120}
+
+
+def test_a_label_the_game_read_across_is_no_end():
+    assert ends_of("BD 00 81 60", {0x068100: "first", 0x068108: "inside", 0x068110: "second"}, [(0x068100, 16, 0x8000)]) == {0x8000: 0x068110}
 
 
 def test_the_neighbours_of_an_instruction_that_reads_rom_read_it_too():
@@ -101,3 +124,8 @@ def test_the_neighbours_of_an_instruction_that_reads_rom_read_it_too():
     cm = trace(rom, [Entry(0x8000, True, False), Entry(0x8020, True, False)], Hints())
     bodies = {"one": (0x8000, 0x8003, 0x8006, 0x8009), "two": (0x8020, 0x8023)}
     assert rom_readers(cm, bodies, {0x8000}) == {0x8000, 0x8003}
+
+
+def test_what_one_reader_crossed_holds_for_every_reader_of_the_table():
+    code = "BD 00 81 BD 00 81 60"
+    assert ends_of(code, {0x068100: "first", 0x068108: "inside", 0x068110: "second"}, [(0x068100, 16, 0x8000)]) == {0x8000: 0x068110, 0x8003: 0x068110}

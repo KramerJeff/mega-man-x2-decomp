@@ -8,3 +8,4 @@ EXPORTS
     shadow_current
     shadow_frame
     shadow_tally
+    shadow_ram_code

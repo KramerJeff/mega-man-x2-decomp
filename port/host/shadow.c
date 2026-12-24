@@ -32,9 +32,11 @@
 #define TRY_WAIT_OP_LIMIT 1000000u
 #define JUMP_SITE 2u
 #define KNOWN_CODE 1u
+#define MAX_BLOCKS 4u
+#define RTI 0x40u
+#define JUMP_INDEXED 0x7Cu
+#define CALL_INDEXED 0xFCu
 #define READS_ROM 4u
-#define LABEL 8u
-#define TABLE_SLACK 3u
 #define CHIP_START 0x6000u
 #define LOW_RAM_END 0x2000u
 #define CHIP_ROUNDS 64u
@@ -51,6 +53,8 @@ typedef struct {
     uint16_t oam[0x100];
     uint8_t high_oam[0x20];
     uint8_t chip[CX4_RAM_BYTES];
+    uint32_t chip_registers[16];
+    uint8_t chip_ports[sizeof(((Cx4 *)0)->ports)];
     DmaChannel channels[8];
     uint8_t ports[6];
     uint16_t vram_pointer;
@@ -79,9 +83,18 @@ typedef struct {
 } Wait;
 
 typedef struct {
+    uint32_t source;
+    uint32_t run;
+    uint32_t size;
+} RamBlock;
+
+typedef struct {
     Console *console;
     uint16_t *listed;
+    RamBlock blocks[MAX_BLOCKS];
+    uint32_t block_count;
     uint64_t *jumps;
+    uint32_t *table_ends;
     size_t jump_count;
     uint16_t *switches;
     uint8_t *covered;
@@ -130,6 +143,26 @@ static uint8_t read_watched(void *mem, uint32_t address) {
 }
 
 
+static uint32_t code_place(const Shadow *shadow, uint32_t at) {
+    for (uint32_t i = 0u; i < shadow->block_count; i++) {
+        const RamBlock *block = &shadow->blocks[i];
+        if (at >= block->run && at < block->run + block->size) {
+            return place_of(block->source) + at - block->run;
+        }
+    }
+    return place_of(at);
+}
+
+static uint32_t runs_at(const Shadow *shadow, uint32_t address) {
+    for (uint32_t i = 0u; i < shadow->block_count; i++) {
+        const RamBlock *block = &shadow->blocks[i];
+        if (address >= block->source && address < block->source + block->size) {
+            return block->run + address - block->source;
+        }
+    }
+    return address;
+}
+
 static bool is_known_code(const Shadow *shadow, uint32_t at, uint32_t place) {
     if (place < ROM_BYTES) {
         return (shadow->code[place] & KNOWN_CODE) != 0u;
@@ -146,6 +179,8 @@ static void keep(const Shadow *shadow, Outcome *out) {
     memcpy(out->oam, snes->ppu->oam, sizeof(out->oam));
     memcpy(out->high_oam, snes->ppu->highOam, sizeof(out->high_oam));
     memcpy(out->chip, ((const Board *)snes->cart)->chip.ram, sizeof(out->chip));
+    memcpy(out->chip_registers, ((const Board *)snes->cart)->chip.general, sizeof(out->chip_registers));
+    memcpy(out->chip_ports, ((const Board *)snes->cart)->chip.ports, sizeof(out->chip_ports));
     memcpy(out->channels, snes->dma->channel, sizeof(out->channels));
     memcpy(out->ports, snes->apu->inPorts, sizeof(out->ports));
     out->vram_pointer = snes->ppu->vramPointer;
@@ -231,16 +266,9 @@ static bool writes_memory(uint8_t op) {
     return row == 0x80u || (low == 0x1Eu && row != 0xA0u);
 }
 
-static bool is_past_table(const Shadow *shadow, uint32_t base, uint32_t address) {
-    if (address < base) {
-        return true;
-    }
-    for (uint32_t at = base + TABLE_SLACK; at <= address; at++) {
-        if (at >= ROM_BYTES || (shadow->code[at] & (KNOWN_CODE | LABEL)) != 0u) {
-            return true;
-        }
-    }
-    return false;
+static bool is_past_table(const Shadow *shadow, uint32_t place, uint32_t base, uint32_t address) {
+    uint32_t end = shadow->table_ends[place];
+    return address < base || address >= ROM_BYTES || (end != 0u && address >= end);
 }
 
 static bool follows_wild_index(const Shadow *shadow, const Cpu *cpu, uint32_t place) {
@@ -250,7 +278,11 @@ static bool follows_wild_index(const Shadow *shadow, const Cpu *cpu, uint32_t pl
     bool y = false;
     if ((op & 0x1Fu) == 0x1Fu) {
         uint32_t table = place_of(base | ((uint32_t)rom[place + 3u] << 16));
-        return table < ROM_BYTES && is_past_table(shadow, table, table + cpu->x);
+        return table < ROM_BYTES && is_past_table(shadow, place, table, table + cpu->x);
+    }
+    if (op == JUMP_INDEXED || op == CALL_INDEXED) {
+        uint32_t table = place_of(base | ((uint32_t)cpu->k << 16));
+        return base >= 0x8000u && (cpu->x % 2u != 0u || is_past_table(shadow, place, table, table + cpu->x));
     }
     if (!uses_index(op, &y) || (cpu->db & 0x7Fu) >= 0x40u) {
         return false;
@@ -258,10 +290,10 @@ static bool follows_wild_index(const Shadow *shadow, const Cpu *cpu, uint32_t pl
     uint32_t address = base + (y ? cpu->y : cpu->x);
     if (base >= 0x8000u) {
         uint32_t table = place_of(base | ((uint32_t)cpu->db << 16));
-        return is_past_table(shadow, table, table + address - base);
+        return is_past_table(shadow, place, table, table + address - base);
     }
     if (base >= LOW_RAM_END || address < LOW_RAM_END) {
-        return false;
+        return base < SCRATCH_BYTES && address < SCRATCH_BYTES && address > base;
     }
     return address < 0x8000u || address > 0xFFFFu || writes_memory(op) || (shadow->code[place] & READS_ROM) == 0u;
 }
@@ -298,6 +330,8 @@ static bool let_others_run(Shadow *shadow, const RoutineEntry *entry) {
     wait->number = (uint32_t)(entry - registry);
     wait->argument = (uint8_t)cpu->a;
     keep(shadow, &wait->before);
+    wait->before.dp = cpu->dp;
+    wait->before.db = cpu->db;
     uint32_t limit = shadow->trying ? TRY_WAIT_OP_LIMIT : WAIT_OP_LIMIT;
     for (uint32_t count = 0u; count < limit; count++) {
         cpu_runOpcode(cpu);
@@ -316,7 +350,7 @@ static bool run_until_return(Shadow *shadow, uint16_t sp, bool cover) {
     uint32_t limit = shadow->trying ? TRY_OP_LIMIT : OP_LIMIT;
     for (uint32_t count = 0u; count < limit; count++) {
         uint32_t at = ((uint32_t)cpu->k << 16) | cpu->pc;
-        uint32_t place = place_of(at);
+        uint32_t place = code_place(shadow, at);
         if (shadow->trying && !is_known_code(shadow, at, place)) {
             shadow->left = true;
             return false;
@@ -360,7 +394,7 @@ static bool run_until_return(Shadow *shadow, uint16_t sp, bool cover) {
         note_nmi(shadow);
         cpu->nmiWanted = false;
         cpu->intWanted = false;
-        if ((op == RTS || op == RTL) && cpu->sp > sp) {
+        if ((op == RTS || op == RTL || op == RTI) && cpu->sp > sp) {
             return true;
         }
     }
@@ -413,8 +447,15 @@ static uint32_t compare(const Shadow *shadow, const Outcome *want, uint8_t outpu
     found += compare_register(true, want->colour_pointer, got->colour_pointer, "colour address", tell, tally);
     found += compare_register(true, want->vram_pointer, got->vram_pointer, "video address", tell, tally);
     found += compare_register(true, want->dp, got->dp, "direct page", tell, tally);
+    found += compare_register(true, want->db, got->db, "data bank", tell, tally);
     for (uint32_t i = 0u; i < CX4_RAM_BYTES; i++) {
         found += compare_register(true, want->chip[i], got->chip[i], "Cx4 memory", tell && found < 3u, tally);
+    }
+    for (uint32_t i = 0u; i < 16u; i++) {
+        found += compare_register(true, want->chip_registers[i], got->chip_registers[i], "Cx4 register", tell && found < 3u, tally);
+    }
+    for (uint32_t i = 0u; i < sizeof(want->chip_ports); i++) {
+        found += compare_register(true, want->chip_ports[i], got->chip_ports[i], "Cx4 port", tell && found < 3u, tally);
     }
     for (uint32_t i = 0u; i < 4u; i++) {
         found += compare_register(true, want->ports[i], got->ports[i], "sound port", tell, tally);
@@ -480,7 +521,8 @@ static void switch_task(Game *g, Shadow *shadow, uint32_t number) {
     const Wait *wait = &shadow->waits[shadow->waits_done];
     Tally unused = {0};
     keep(shadow, shadow->got);
-    shadow->got->dp = wait->before.dp;
+    shadow->got->dp = g->dp;
+    shadow->got->db = g->db;
     if (wait->number != number) {
         give_up(shadow, "it waits in another way");
     }
@@ -520,8 +562,9 @@ static void machine_call(Game *g, uint32_t number) {
     }
     push(cpu, snes->ram, 0xFFu);
     push(cpu, snes->ram, 0xF0u);
-    cpu->k = (uint8_t)(entry->address >> 16);
-    cpu->pc = (uint16_t)entry->address;
+    uint32_t start = runs_at(shadow, entry->address);
+    cpu->k = (uint8_t)(start >> 16);
+    cpu->pc = (uint16_t)start;
     cpu->a = g->a;
     cpu->mf = entry->m != 0u;
     cpu->xf = entry->x != 0u && !(entry->wide_index && (g->x > 0xFFu || g->y > 0xFFu));
@@ -539,7 +582,7 @@ static void machine_call(Game *g, uint32_t number) {
     g->x = cpu->x;
     g->y = cpu->y;
     g->dp = cpu->dp;
-    if (entry->db < 0) {
+    if (entry->db < 0 || cpu->db != (uint8_t)entry->db) {
         g->db = cpu->db;
     }
     g->c = cpu->c;
@@ -572,6 +615,7 @@ static void run_in_c(Shadow *shadow, const RoutineEntry *entry) {
     shadow->got->x = game.x;
     shadow->got->y = game.y;
     shadow->got->dp = game.dp;
+    shadow->got->db = game.db;
     shadow->got->c = game.c;
     shadow->got->z = game.z;
     shadow->got->n = game.n;
@@ -769,8 +813,9 @@ static void borrow_state(Shadow *shadow) {
     }
     push(cpu, snes->ram, 0xFFu);
     push(cpu, snes->ram, 0xF0u);
-    cpu->k = (uint8_t)(entry->address >> 16);
-    cpu->pc = (uint16_t)entry->address;
+    uint32_t start = runs_at(shadow, entry->address);
+    cpu->k = (uint8_t)(start >> 16);
+    cpu->pc = (uint16_t)start;
     cpu->mf = entry->m != 0u;
     cpu->xf = entry->x != 0u;
     if (cpu->xf) {
@@ -804,7 +849,7 @@ static void step(Shadow *shadow) {
     Snes *snes = shadow->console->snes;
     const Cpu *cpu = snes->cpu;
     if (!cpu->intWanted && !cpu->resetWanted && !cpu->waiting) {
-        uint32_t place = place_of(((uint32_t)cpu->k << 16) | cpu->pc);
+        uint32_t place = code_place(shadow, ((uint32_t)cpu->k << 16) | cpu->pc);
         uint32_t number = place < ROM_BYTES ? shadow->listed[place] : NOT_LISTED;
         if (number != NOT_LISTED && is_due(shadow, &shadow->tallies[number])) {
             console_save(shadow->console, shadow->base);
@@ -832,6 +877,7 @@ Shadow *shadow_new(const uint8_t *rom, uint32_t rom_size, uint32_t limit) {
     shadow->console = console_new(rom, rom_size);
     shadow->listed = malloc(ROM_BYTES * sizeof(*shadow->listed));
     shadow->switches = malloc(ROM_BYTES * sizeof(*shadow->switches));
+    shadow->table_ends = calloc(ROM_BYTES, sizeof(*shadow->table_ends));
     shadow->waits = calloc(MAX_WAITS, sizeof(*shadow->waits));
     shadow->covered = calloc(ROM_BYTES, 1u);
     shadow->tallies = calloc(registry_count + 1u, sizeof(*shadow->tallies));
@@ -870,6 +916,7 @@ void shadow_free(Shadow *shadow) {
     free(shadow->waits);
     free(shadow->switches);
     free(shadow->jumps);
+    free(shadow->table_ends);
     free(shadow->listed);
     free(shadow->covered);
     free(shadow->code);
@@ -894,7 +941,7 @@ const uint8_t *shadow_covered(Shadow *shadow) {
     return shadow->covered;
 }
 
-void shadow_try(Shadow *shadow, uint32_t tries, uint32_t seed, const uint8_t *code, const uint64_t *jumps, uint32_t jump_count) {
+void shadow_try(Shadow *shadow, uint32_t tries, uint32_t seed, const uint8_t *code, const uint64_t *jumps, uint32_t jump_count, const uint32_t *table_ends) {
     shadow->tries = tries;
     for (uint32_t i = 0u; i < registry_count; i++) {
         if (registry[i].run && shadow->listed[place_of(registry[i].address)] == i) {
@@ -903,6 +950,7 @@ void shadow_try(Shadow *shadow, uint32_t tries, uint32_t seed, const uint8_t *co
     }
     shadow->random = seed | 1u;
     memcpy(shadow->code, code, ROM_BYTES);
+    memcpy(shadow->table_ends, table_ends, ROM_BYTES * sizeof(*shadow->table_ends));
     shadow->jump_count = 0u;
     free(shadow->jumps);
     shadow->jumps = malloc((jump_count + 1u) * sizeof(*shadow->jumps));
@@ -944,4 +992,10 @@ void shadow_tally(const Shadow *shadow, uint32_t number, uint32_t *counts, char 
     counts[4] = tally->outside;
     counts[5] = tally->tried;
     memcpy(message, tally->message, MESSAGE_BYTES);
+}
+
+void shadow_ram_code(Shadow *shadow, uint32_t source, uint32_t run, uint32_t size) {
+    if (shadow->block_count < MAX_BLOCKS) {
+        shadow->blocks[shadow->block_count++] = (RamBlock){source, run, size};
+    }
 }

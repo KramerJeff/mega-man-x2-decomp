@@ -45,7 +45,7 @@ ROUTINE(add_to_list_5) {
     add_to_list(g, 5u, WRAM_DRAW_LIST_5);
 }
 
-static void add_to_draw_list(Game *g) {
+ROUTINE(add_to_draw_list) {
     set_obj8(g, OBJ_VISIBLE, 0x81u);
     g->x = obj8(g, OBJ_LAYER);
     g->y &= 0xFFu;
@@ -121,6 +121,7 @@ ROUTINE(move_object_y) {
 ROUTINE(move_object) {
     move_object_x(g);
     move_object_y(g);
+    set_ram8(g, 0u, (obj8(g, OBJ_Y_SPEED + 1u) & 0x80u) ? 0xFFu : 0u);
 }
 
 ROUTINE(move_brake_both) {

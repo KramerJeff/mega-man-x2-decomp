@@ -17,7 +17,6 @@ MESSAGE_BYTES = 900
 HANG_SECONDS = 15
 JUMP_SITE = 2
 READS_ROM = 4
-LABEL = 8
 ROM_BYTES = 0x180000
 FAR_RETURNS = {"RTL"}
 NEAR_RETURNS = {"RTS"}
@@ -119,6 +118,25 @@ def _stale(out, inputs):
     return not out.is_file() or any(path.stat().st_mtime > out.stat().st_mtime for path in inputs)
 
 
+def compile_all(clang, flags, jobs):
+    def compile_one(job):
+        path, out, warnings, needs = job
+        if _stale(out, [path, Path(__file__), *needs]):
+            run([clang, *flags, *warnings, "-c", "-o", str(out), str(path)])
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(compile_one, jobs))
+
+
+def link(clang, library, outs, exports):
+    listed = "\n".join(f'"{out.as_posix()}"' for out in sorted(outs))
+    list_file = library.with_name("objects.rsp")
+    before = list_file.read_text() if list_file.is_file() else ""
+    if listed != before or _stale(library, outs):
+        list_file.write_text(listed)
+        run([clang, "-shared", "-o", str(library), f"@{list_file}", f"-Wl,/DEF:{exports}", "-Wl,/NOIMPLIB"])
+
+
 def build_port(folder, sources, routines, names):
     folder = Path(folder)
     made = folder / "gen"
@@ -138,21 +156,9 @@ def build_port(folder, sources, routines, names):
     jobs += [(path, objects / f"core_{path.stem}.o", ["-w", *apart], []) for path in HOST_DIR.glob("*.c") if path.stem != "api"]
     jobs += [(LAKESNES / f"{name}.c", objects / f"snes_{name}.o", ["-w"], []) for name in LAKESNES_FILES]
 
-    def compile_one(job):
-        path, out, warnings, needs = job
-        if _stale(out, [path, Path(__file__), *needs]):
-            run([clang, *flags, *warnings, "-c", "-o", str(out), str(path)])
-
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
-        list(pool.map(compile_one, jobs))
+    compile_all(clang, flags, jobs)
     library = folder / "port.dll"
-    outs = [job[1] for job in jobs]
-    listed = "\n".join(f'"{out.as_posix()}"' for out in sorted(outs))
-    list_file = folder / "objects.rsp"
-    before = list_file.read_text() if list_file.is_file() else ""
-    if listed != before or _stale(library, outs):
-        list_file.write_text(listed)
-        run([clang, "-shared", "-o", str(library), f"@{list_file}", f"-Wl,/DEF:{PORT / 'host' / 'port.def'}", "-Wl,/NOIMPLIB"])
+    link(clang, library, [job[1] for job in jobs], PORT / "host" / "port.def")
     return Library(library, routines, ported)
 
 
@@ -172,7 +178,8 @@ def _load(path):
     for name in ("shadow_ram", "shadow_covered"):
         getattr(lib, name).restype = ctypes.c_void_p
         getattr(lib, name).argtypes = [ctypes.c_void_p]
-    lib.shadow_try.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint64), ctypes.c_uint32]
+    lib.shadow_try.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint64), ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
+    lib.shadow_ram_code.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
     lib.shadow_current.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
     lib.shadow_current.restype = ctypes.c_uint32
     lib.shadow_frame.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
@@ -202,7 +209,7 @@ class _Watchdog:
         self.done.set()
 
 
-def run_checks(library, rom, steps, only=None, limit=60, kept=None, covered=None, tries=0, seed=1, code=(), jumps=None, reads_rom=(), labels=()):
+def run_checks(library, rom, steps, only=None, limit=60, kept=None, covered=None, tries=0, seed=1, code=(), jumps=None, reads_rom=(), ends=None, ram_code=()):
     lib = _load(library.path)
     shadow = lib.shadow_new(rom, len(rom), limit)
     numbers = {i: r.name for i, r in enumerate(library.routines) if r.name in library.ported}
@@ -210,6 +217,8 @@ def run_checks(library, rom, steps, only=None, limit=60, kept=None, covered=None
         for number, name in numbers.items():
             if name not in only:
                 lib.shadow_skip(shadow, number)
+    for block in ram_code:
+        lib.shadow_ram_code(shadow, *block)
     if tries:
         known = bytearray(ROM_BYTES)
         for addr in code:
@@ -219,9 +228,10 @@ def run_checks(library, rom, steps, only=None, limit=60, kept=None, covered=None
             known[snes_to_pc(at)] |= JUMP_SITE
         for at in reads_rom:
             known[snes_to_pc(at)] |= READS_ROM
-        for at in labels:
-            known[snes_to_pc(at)] |= LABEL
-        lib.shadow_try(shadow, tries, seed, bytes(known), (ctypes.c_uint64 * len(pairs))(*pairs), len(pairs))
+        table_ends = (ctypes.c_uint32 * ROM_BYTES)()
+        for at, end in (ends or {}).items():
+            table_ends[snes_to_pc(at)] = snes_to_pc(end)
+        lib.shadow_try(shadow, tries, seed, bytes(known), (ctypes.c_uint64 * len(pairs))(*pairs), len(pairs), table_ends)
     ram = (ctypes.c_uint8 * 0x20000).from_address(lib.shadow_ram(shadow))
 
     def current():

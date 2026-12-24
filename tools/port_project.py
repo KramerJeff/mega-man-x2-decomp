@@ -7,11 +7,12 @@ from pathlib import Path
 import yaml
 
 from tools.emit import all_data_names
+from tools.hints import load_project_hints
 from tools.layout import project_layout
 from tools.live_out import live_outputs
 from tools.name_queue import routine_starts
 from tools.port import Routine, return_kinds
-from tools.rom import ROOT, load_rom, rom_path, snes_to_pc
+from tools.rom import ROOT, canonical, load_rom, rom_path, snes_to_pc
 from tools.structs import load_project_structs
 from tools.symbols import load_symbols
 from tools.trace import successors, trace_project
@@ -20,6 +21,9 @@ ROOT = Path(ROOT)
 CACHE = ROOT / "build" / "port" / "project.pickle"
 WAITS = {"task_yield": False, "task_yield_if_late": False, "task_wait": True, "task_wait_long": True}
 ENDS = "task_end"
+DATA_BANK = 0x06
+TABLE_SLACK = 2
+INDEXED = ("absolute_x", "absolute_y", "long_x", "absolute_x_indirect")
 LEAKS = ROOT / "config" / "port.yaml"
 FACTS = ROOT / "build" / "facts"
 
@@ -34,7 +38,8 @@ class Project:
     hits: dict
     jumps: dict = field(default_factory=dict)
     reads_rom: set = field(default_factory=set)
-    table_ends: set = field(default_factory=set)
+    table_ends: dict = field(default_factory=dict)
+    ram_code: list = field(default_factory=list)
 
 
 def load_leaks(path):
@@ -127,13 +132,33 @@ def rom_readers(cm, bodies, sites):
     return found
 
 
-def table_ends(labels, reads, bases):
+def _data_base(cm, at):
+    instr = cm.instrs[at]
+    if instr.mode in INDEXED and instr.operand & 0xFFFF >= 0x8000:
+        bank = at >> 16 if instr.mode == "absolute_x_indirect" else cm.data_bank.get(at, DATA_BANK)
+        return instr.operand if instr.mode == "long_x" else (DATA_BANK if bank is None else bank) << 16 | instr.operand
+    return None
+
+
+def table_ends(cm, bodies, labels, reads):
     ordered = sorted(labels)
-    inside = set()
+    code = sorted(cm.instrs)
+    crossed = {}
     for start, length, site in reads:
-        if bases.get(site, 0) & 0xFFFF >= 0x8000:
-            inside.update(ordered[bisect_right(ordered, start) : bisect_left(ordered, start + length)])
-    return labels - inside
+        base = _data_base(cm, site) if site in cm.instrs else None
+        crossed[base] = max(crossed.get(base, 0), start + length)
+    ends = {}
+    for body in bodies.values():
+        bases = {at: base for at in body if (base := _data_base(cm, at)) is not None}
+        for at, base in bases.items():
+            root = labels[ordered[max(bisect_right(ordered, base + TABLE_SLACK) - 1, 0)]] + "_"
+            place = max(base + TABLE_SLACK, crossed.get(base, 0) - 1)
+            end = next((x for x in ordered[bisect_right(ordered, place):] if x not in bases.values() and not labels[x].startswith(root)), None)
+            stop = bisect_right(code, base)
+            found = [x for x in (end, code[stop] if stop < len(code) else None) if x is not None]
+            if found:
+                ends[at] = max(ends.get(at, 0), min(found))
+    return ends
 
 
 def _files(layout, routines):
@@ -172,11 +197,12 @@ def _read_project():
     labels |= all_data_names(rom, cm, symbols, structs, starts - set(cm.not_routines))
     jumps = {at: tuple(targets) for at, targets in cm.indirect_targets.items() if at in cm.instrs}
     hits, reads = _hits(FACTS, ROOT / "movies", starts)
-    ends = table_ends(set(labels), reads, {site: cm.instrs[site].operand or 0 for _, _, site in reads if site in cm.instrs})
     bodies = {symbols.name_for(a): _body(cm, a, starts) for a in starts}
+    ends = table_ends(cm, bodies, labels, reads)
     return Project(
         routines, header_names(symbols.ram, fields, labels), set(cm.instrs), bodies,
         _files(project_layout(str(ROOT), symbols), routines), hits, jumps, rom_readers(cm, bodies, {site for _, _, site in reads}), ends,
+        [(canonical(b.source), b.run, b.size) for b in load_project_hints(str(ROOT)).ram_code],
     )
 
 
