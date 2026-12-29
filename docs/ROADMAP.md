@@ -98,11 +98,13 @@ Also left for later: the sound parts of `emit` (Phase 6), the X1 forms in `offse
 
 Exit: `check_build` prints `MATCH` from a trace of the reset vector alone, with the rest as `db`.
 
-### Phase 2: ground truth from play (1 day; step 4 is still open)
+### Phase 2: ground truth from play (done 2026-12-29)
 
 Result: LakeSnes has no Cx4, so `host/` adds our own core. 23 movies start at power-on. They cover every stage, the attract mode, options, right and wrong passwords, deaths, game over, stage clears and the ending with its credits. The stage and ending movies use pokes. The logs hold 52,046 instructions, and all but two are traced (`docs/systems/quirks.md`). The ending scene code never reads the Zero parts, so there is one ending scene, not two.
 
 The full playthrough (2026-12-29) is `movies/tas/5628m.txt`, a tool-assisted speedrun by Akiteru: 130,959 steps from power-on to the last credits screen, with pad input only. `docs/TAS.md` tells how it was imported. With it the logs hold 80,747 instructions. The 28,701 new ones were all traced already.
+
+The recomp's list (2026-12-29, their commit `f290845`) holds 32,462 instructions. Every one starts at the same address in our trace and has the same length. 1,893 of them never ran in our movies, so the list is a second source for those. The list is a third of our trace, so it says nothing about the other 72,878. Its register widths and data banks differ from ours at some addresses, because each side notes one state where the code can run in several. Where our movies ran such an instruction with a different state noted, the logs show their state too. The other 18 cases were read by eye: 17 can be reached with either width or do not use it, and one is a block move, which changes the data bank while it runs.
 
 1. Pick the logging emulator. First choice is the LakeSnes core X1 used, if it runs the Cx4. If not, drive Mesen2 by Lua script.
 2. Record input movies: one full playthrough, plus short ones per stage, password screen, deaths and both endings.

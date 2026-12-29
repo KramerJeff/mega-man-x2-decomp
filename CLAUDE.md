@@ -6,7 +6,7 @@ Turn Mega Man X2 (USA) (sha1 637079014421563283cded6aeaa0604597b2e33c) into a by
 The plan is `docs/ROADMAP.md`. Read it before starting a phase.
 
 ## Status
-Phases 0, 1 and 3 to 9 are done: all 65816, Cx4 and sound driver code is source, every routine and data label has a name, the code is split into files by system, and `docs/systems/` has the notes, checked by a second reader. Phase 2 still lacks the comparison with the recomp's list. The whole game also runs in C (`docs/systems/c_port.md`) and matches the ROM on every frame of all 23 movies and on every step of the full playthrough, `movies/tas/5628m.txt`. `docs/OPEN_ISSUES.md` lists what is not settled.
+Phases 0 to 9 are done: all 65816, Cx4 and sound driver code is source, every routine and data label has a name, the code is split into files by system, and `docs/systems/` has the notes, checked by a second reader. The whole game also runs in C (`docs/systems/c_port.md`) and matches the ROM on every frame of all 23 movies and on every step of the full playthrough, `movies/tas/5628m.txt`. `docs/OPEN_ISSUES.md` lists what is not settled.
 
 ## Environment
 - Python: `C:\Users\jeffk\AppData\Local\Programs\Python\Python312\python.exe` (call by full path; `python` on PATH is a Store stub).
