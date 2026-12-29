@@ -191,7 +191,7 @@ ROUTINE(installer_start) {
     set_obj8(g, OBJ_X_SUB, 0u);
     set_obj8(g, OBJ_Y_SUB, 0u);
     set_obj16(g, OBJ_HITBOX, (uint16_t)INSTALLER_START_HITBOX);
-    entry = (uint16_t)(obj8(g, OBJ_PARAM) << 2);
+    entry = (uint8_t)(obj8(g, OBJ_PARAM) << 2);
     set_obj16(g, INSTALLER_SPOT_X, (uint16_t)(rom16(g, INSTALLER_START_DATA + entry) & 0xFFFEu));
     set_obj16(g, INSTALLER_SPOT_Y, (uint16_t)(rom16(g, INSTALLER_START_DATA_2 + entry) & 0xFFFEu));
     set_ram8(g, INSTALLER_DONE, 0u);

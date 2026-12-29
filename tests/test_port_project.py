@@ -42,8 +42,11 @@ def test_the_project_knows_every_routine():
     by_name = {r.name: r for r in project.routines}
     assert len(by_name) == len(project.routines) > 6000
     assert by_name["set_anim"].returns == "rtl"
-    assert by_name["player_walk"].page == 0x09D8
-    assert by_name["set_anim"].page is None
+    assert by_name["player_walk"].pages == (0x09D8,)
+    assert len(by_name["set_anim"].pages) > 1
+    assert by_name["demo_end"].pages == (0,)
+    assert by_name["demo_draw_unless_frozen"].pages == (0,)
+    assert project.table_ends[0x008468] > 0x06809C
     assert by_name["task_wait"].task == "waits" and by_name["task_wait"].takes_a
     assert by_name["task_end"].task == "ends"
     assert by_name["task_fade_in"].task == "may_wait"
@@ -126,6 +129,76 @@ def test_the_neighbours_of_an_instruction_that_reads_rom_read_it_too():
     assert rom_readers(cm, bodies, {0x8000}) == {0x8000, 0x8003}
 
 
+def test_code_that_sets_its_own_data_bank_reads_rom():
+    from tests.helpers import make_rom
+    from tools.hints import Hints
+    from tools.port_project import rom_readers
+    from tools.trace import Entry, trace
+
+    rom = make_rom({0x8000: bytes.fromhex("A9 05 48 AB BD 00 00 60"), 0x8020: bytes.fromhex("A9 06 48 AB BD 00 00 60")})
+    cm = trace(rom, [Entry(0x8000, True, False), Entry(0x8020, True, False)], Hints())
+    assert rom_readers(cm, {"one": (0x8000, 0x8002, 0x8003, 0x8004, 0x8007), "two": (0x8020, 0x8022, 0x8023, 0x8024, 0x8027)}, set()) == {0x8004}
+
+
 def test_what_one_reader_crossed_holds_for_every_reader_of_the_table():
     code = "BD 00 81 BD 00 81 60"
     assert ends_of(code, {0x068100: "first", 0x068108: "inside", 0x068110: "second"}, [(0x068100, 16, 0x8000)]) == {0x8000: 0x068110, 0x8003: 0x068110}
+
+
+def test_code_before_the_first_entry_the_game_read_is_no_end():
+    from tests.helpers import make_rom
+    from tools.hints import Hints
+    from tools.port_project import table_ends
+    from tools.trace import Entry, trace
+
+    cm = trace(make_rom({0x8000: bytes.fromhex("BD 00 81 60"), 0x068102: bytes.fromhex("60")}), [Entry(0x8000, True, False), Entry(0x068102, True, True)], Hints())
+    labels = {0x068108: "songs", 0x068120: "next"}
+    assert table_ends(cm, {"one": (0x8000,)}, labels, {(0x068110, 2, 0x8000)}) == {0x8000: 0x068120}
+
+
+def pages_of(chunks, known, logged, entries=(), starts=None):
+    from tests.helpers import make_rom
+    from tools.hints import Hints
+    from tools.port_project import find_pages
+    from tools.trace import Entry, trace
+
+    cm = trace(make_rom({a: bytes.fromhex(t) for a, t in chunks.items()}), [Entry(at, True, True) for at in (0x8000, *entries)], Hints())
+    return find_pages(cm, starts or set(chunks), known, logged)
+
+
+def test_a_logged_page_is_a_page_of_the_routine():
+    assert pages_of({0x8000: "60"}, {}, {0x8000: {0x0D18, 0x0D58}}) == {0x8000: (0x0D18, 0x0D58)}
+
+
+def test_a_known_page_beats_the_logs():
+    assert pages_of({0x8000: "60"}, {0x8000: 0x09D8}, {0x8000: {0x0D18}}) == {0x8000: (0x09D8,)}
+
+
+def test_a_routine_the_logs_miss_has_the_pages_of_its_callers():
+    chunks = {0x8000: "20 10 80 60", 0x8010: "4C 20 80", 0x8020: "60"}
+    assert pages_of(chunks, {}, {0x8000: {0}}) == {0x8000: (0,), 0x8010: (0,), 0x8020: (0,)}
+
+
+def test_a_caller_that_changes_the_page_says_nothing():
+    chunks = {0x8000: "5B 20 10 80 60", 0x8010: "60"}
+    assert pages_of(chunks, {}, {0x8000: {0}}) == {0x8000: (0,), 0x8010: ()}
+
+
+def test_a_caller_that_puts_the_page_back_still_has_it():
+    chunks = {0x8000: "0B F4 00 03 2B 20 10 80 2B 20 20 80 60", 0x8010: "60", 0x8020: "60"}
+    assert pages_of(chunks, {}, {0x8000: {0}}) == {0x8000: (0,), 0x8010: (), 0x8020: (0,)}
+
+
+def test_the_page_logged_at_a_call_is_a_page_of_what_it_calls():
+    chunks = {0x8000: "5B 20 10 80 60", 0x8010: "60"}
+    assert pages_of(chunks, {}, {0x8000: {0}, 0x8001: {0x0300, 0x0340}}) == {0x8000: (0,), 0x8010: (0x0300, 0x0340)}
+
+
+def test_a_routine_nothing_calls_has_the_pages_of_what_it_calls():
+    chunks = {0x8000: "20 10 80 20 20 80 60", 0x8010: "60", 0x8020: "60"}
+    assert pages_of(chunks, {}, {0x8010: {0, 0x0300}, 0x8020: {0, 0x0400}})[0x8000] == (0,)
+
+
+def test_a_routine_nothing_calls_has_the_pages_of_the_one_it_runs_into():
+    found = pages_of({0x8000: "80 0F", 0x8010: "EA 60", 0x8020: "80 EF"}, {0x8000: 0x0000}, {}, (0x8020,), {0x8000, 0x8020})
+    assert found == {0x8000: (0,), 0x8020: (0,)}

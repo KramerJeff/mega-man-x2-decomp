@@ -12,7 +12,8 @@ typedef struct {
     int16_t db;
     uint8_t far_call;
     uint8_t outputs;
-    int32_t page;
+    const uint16_t *pages;
+    uint32_t page_count;
     uint8_t task;
     uint8_t takes_a;
     uint8_t wide_index;

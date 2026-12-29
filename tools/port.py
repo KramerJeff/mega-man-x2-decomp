@@ -31,7 +31,7 @@ class Routine:
     db: int | None
     returns: str
     outputs: frozenset = frozenset()
-    page: int | None = None
+    pages: tuple = ()
     task: str = "none"
     takes_a: bool = False
     wide_index: bool = False
@@ -107,8 +107,9 @@ def generate(folder, routines, names, ported):
             stubs.append(f"void {r.name}(Game *g) {{ g->machine->call(g, {number}u); }}")
         db = -1 if r.db is None else r.db
         outputs = " | ".join(sorted(r.outputs | {ported.get(r.name, "0")} - {"0"})) or "0"
+        pages = f"(const uint16_t[]){{{', '.join(f'{page}u' for page in r.pages)}}}, {len(r.pages)}u" if r.pages else "0, 0u"
         run_it = r.name if r.name in ported else "0"
-        rows.append(f"{{0x{r.address:06X}u, {int(r.m)}u, {int(r.x)}u, {db}, {int(r.returns == 'rtl')}u, {outputs}, {-1 if r.page is None else r.page}, TASK_{r.task.upper()}, {int(r.takes_a)}u, {int(r.wide_index)}u, {run_it}}},")
+        rows.append(f"{{0x{r.address:06X}u, {int(r.m)}u, {int(r.x)}u, {db}, {int(r.returns == 'rtl')}u, {outputs}, {pages}, TASK_{r.task.upper()}, {int(r.takes_a)}u, {int(r.wide_index)}u, {run_it}}},")
     rows += ["};", f"const uint32_t registry_count = {len(routines)}u;"]
     write_if_new(folder / "stubs.c", "\n".join(stubs) + "\n")
     write_if_new(folder / "registry.c", "\n".join(rows) + "\n")
@@ -243,7 +244,10 @@ def run_checks(library, rom, steps, only=None, limit=60, kept=None, covered=None
         for buttons, pokes in steps:
             for address, value in pokes:
                 ram[address] = value
-            lib.shadow_frame(shadow, buttons)
+            try:
+                lib.shadow_frame(shadow, buttons)
+            except OSError as error:
+                raise RuntimeError(f"{(current() or ('the checker',))[0]} crashed in C: {error}") from error
     results = []
     counts = (ctypes.c_uint32 * 6)()
     message = ctypes.create_string_buffer(MESSAGE_BYTES)

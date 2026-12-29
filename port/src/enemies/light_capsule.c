@@ -45,7 +45,7 @@ static bool counted_down(Game *g) {
 }
 
 static uint16_t stage_entry(const Game *g) {
-    return (uint16_t)(ram8(g, WRAM_STAGE) * 4u);
+    return (uint8_t)(ram8(g, WRAM_STAGE) * 4u);
 }
 
 static void sound_long(Game *g, uint8_t command) {

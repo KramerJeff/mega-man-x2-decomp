@@ -258,7 +258,7 @@ ROUTINE(ending_glow_load_palette) {
     g->x = (uint8_t)((uint8_t)(obj8(g, GLOW_SET) << 3) + obj8(g, GLOW_LEVEL));
     set_obj8(g, GLOW_DATA, rom8(g, ENDING_GLOW_LOAD_PALETTE_DATA_2 + g->x));
     set_ram8(g, 0x0012u, 5u);
-    g->x = (uint16_t)((obj16(g, GLOW_SET) & 0xFFu) << 1);
+    g->x = (uint8_t)(obj8(g, GLOW_SET) << 1);
     source = rom16(g, ENDING_GLOW_LOAD_PALETTE_DATA + g->x);
     set_ram16(g, 0x0010u, source);
     g->a = (uint16_t)(((obj16(g, GLOW_LEVEL) & 0xFFu) << 5) + ram16(g, 0x0010u));

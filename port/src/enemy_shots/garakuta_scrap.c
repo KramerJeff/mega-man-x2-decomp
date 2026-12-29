@@ -30,7 +30,15 @@ ROUTINE(garakuta_scrap_start) {
     set_obj8(g, OBJ_STEP, 0u);
 }
 
-static bool player_touched(Game *g) {
+static void hurt_nobody(Game *g) {
+    g->x &= 0xFFu;
+    g->y &= 0xFFu;
+    set_a8(g, 0u);
+    g->z = true;
+    g->n = false;
+}
+
+static bool reach_player(Game *g) {
     if (obj16(g, OBJ_VISIBLE) == 0u || ram16(g, WRAM_BOSS_BEATEN) != 0u) {
         return false;
     }
@@ -39,21 +47,24 @@ static bool player_touched(Game *g) {
         check_overlap(g);
         if (g->c) {
             damage_player(g);
-            return true;
+        } else {
+            hurt_nobody(g);
         }
-    } else if (ram16(g, WRAM_VEHICLE_ACTIVE) != 0u && ram16(g, WRAM_VEHICLE_INVULNERABLE) == 0u) {
-        g->x = WRAM_VEHICLE_ACTIVE;
-        check_overlap(g);
-        if (g->c) {
-            if (ram16(g, WRAM_VEHICLE_TYPE) != 0u) {
-                damage_vehicle(g);
-            } else {
-                damage_vehicle_push(g);
-            }
-            return true;
-        }
+        return true;
     }
-    return false;
+    if (ram16(g, WRAM_VEHICLE_ACTIVE) == 0u || ram16(g, WRAM_VEHICLE_INVULNERABLE) != 0u) {
+        return false;
+    }
+    g->x = WRAM_VEHICLE_ACTIVE;
+    check_overlap(g);
+    if (!g->c) {
+        hurt_nobody(g);
+    } else if (ram8(g, WRAM_VEHICLE_TYPE) != 0u) {
+        damage_vehicle(g);
+    } else {
+        damage_vehicle_push(g);
+    }
+    return true;
 }
 
 static void take_hits_misaligned(Game *g) {
@@ -71,17 +82,13 @@ static void take_hits_misaligned(Game *g) {
             }
         }
     }
-    g->x &= 0xFFu;
-    g->y &= 0xFFu;
-    set_a8(g, 0u);
-    g->z = true;
-    g->n = false;
+    hurt_nobody(g);
 }
 
 static void hurt_with_wide_accumulator(Game *g) {
     if (obj16(g, OBJ_HEALTH) == 0u) {
         hurt_player_on_touch(g);
-    } else if (!player_touched(g)) {
+    } else if (!reach_player(g)) {
         take_hits_misaligned(g);
     }
 }

@@ -104,7 +104,7 @@ unused_code:
 - {addr: $00:8FAE, m8: true, x8: true}
 - {addr: $00:8FDE, m8: true, x8: true}
 - {addr: $00:8FED, m8: true, x8: true}
-- {addr: $00:959F, m8: true, x8: true}
+- {addr: $00:959F, m8: true, x8: false}
 - {addr: $00:9B32, m8: true, x8: true}
 - {addr: $00:A0A8, m8: true, x8: true}
 - {addr: $00:A0B6, m8: true, x8: true}
@@ -113,7 +113,7 @@ unused_code:
 - {addr: $00:ADE6, m8: false, x8: false}
 - {addr: $00:ADF5, m8: false, x8: false}
 - {addr: $00:AE04, m8: false, x8: false}
-- {addr: $00:AE13, m8: true, x8: true}
+- {addr: $00:AE13, m8: true, x8: false}
 - {addr: $00:AEFF, m8: true, x8: true}
 - {addr: $00:AF03, m8: true, x8: true}
 - {addr: $00:AF22, m8: true, x8: true}
@@ -121,7 +121,7 @@ unused_code:
 - {addr: $00:B03B, m8: true, x8: true}
 - {addr: $00:B03F, m8: true, x8: true}
 - {addr: $00:B058, m8: true, x8: true}
-- {addr: $00:B1B9, m8: false, x8: true}
+- {addr: $00:B1B9, m8: false, x8: false}
 - {addr: $00:B23B, m8: true, x8: true}
 - {addr: $00:B396, m8: true, x8: true}
 - {addr: $00:BFDD, m8: true, x8: true}

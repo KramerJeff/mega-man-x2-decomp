@@ -388,3 +388,267 @@ def test_a_right_data_bank_at_a_wait_is_right(tmp_path):
     found = check_job(tmp_path, code, source)
     assert found.same > 0
     assert found.different == 0, found.message
+
+
+def test_a_borrowed_state_uses_a_page_of_the_routine(tmp_path):
+    seen = {}
+    for name, pages in (("a", (0x0300, 0x0340)), ("b", ())):
+        routines = [Routine("count_up", 0x008100, True, True, None, "rts", pages=pages), ROUTINES[1]]
+        loop = bytes([0xF4, 0x00, 0x02, 0x2B, 0x80, 0xFE])
+        source = "ROUTINE(count_up) { if (g->dp == 0x200u) { return; } set_obj8(g, 0x40u, (uint8_t)(obj8(g, 0x40u) + 1u)); }\n"
+        seen[name] = check_one(tmp_path / name, COUNT, source, start=START + loop, routines=routines, tries=20, code={0x8100, 0x8102, 0x8103, 0x8105, 0x8107}, frames=4)
+    assert seen["a"].same > 0 and seen["a"].different == 0
+    assert seen["b"].different > 0
+
+
+def test_a_random_pointer_into_the_stack_of_the_routine_is_not_counted(tmp_path):
+    source = "ROUTINE(follow) { uint16_t at = ram16(g, 0x41u); set_ram8(g, 0x44u, at > 0x1F80u && at <= 0x1FFDu ? 9u : mem8(g, at)); }\n"
+    start = START + bytes([0xC2, 0x10, 0xA2, 0xFE, 0x1F, 0x86, 0x41, 0x20, 0x00, 0x81, 0x80, 0xFB])
+    found = check_one(tmp_path, WILD, source, start=start, routines=WILD_ROUTINES, tries=200, code=WILD_CODE, reads_rom={0x8102})
+    assert found.outside > 0
+    assert found.different == 0
+
+
+def test_a_random_page_in_the_stack_of_the_routine_is_not_counted(tmp_path):
+    follow = bytes([0x0B, 0xD4, 0x41, 0x2B, 0xA5, 0x05, 0x2B, 0x8D, 0x44, 0x00, 0x60])
+    source = "ROUTINE(count_up) { uint16_t at = ram16(g, 0x41u); set_ram8(g, 0x44u, at >= 0x1F80u && at <= 0x1FF8u ? 9u : at >= 0x2000u ? 5u : ram8(g, (uint16_t)(at + 5u))); }\n"
+    start = START + bytes([0xC2, 0x10, 0xA2, 0xFA, 0x1F, 0x86, 0x41, 0xE2, 0x10, 0x20, 0x00, 0x81, 0x80, 0xFB])
+    code = {0x8100, 0x8101, 0x8103, 0x8104, 0x8106, 0x8107, 0x810A}
+    found = check_one(tmp_path, follow, source, start=start, tries=200, code=code)
+    assert found.outside > 0
+    assert found.different == 0
+
+
+def test_an_index_is_compared_at_the_width_it_came_back_with(tmp_path):
+    load = bytes([0xE2, 0x10, 0xA0, 0x12, 0x60])
+    start = START + bytes([0xC2, 0x10, 0x20, 0x00, 0x81, 0x80, 0xF9])
+    routines = [Routine("count_up", 0x008100, True, False, None, "rts"), ROUTINES[1]]
+    assert check_one(tmp_path / "a", load, "ROUTINE_RETURNS(count_up, OUT_Y) { g->y = 0x3412u; }\n", start=start, routines=routines).different == 0
+    assert check_one(tmp_path / "b", load, "ROUTINE_RETURNS(count_up, OUT_Y) { g->y = 0x3413u; }\n", start=start, routines=routines).different > 0
+
+
+def test_a_call_with_the_other_accumulator_width_is_not_counted(tmp_path):
+    clear = bytes([0x64, 0x42, 0x60])
+    loop = bytes([0xA9, 0x07, 0x85, 0x43, 0xC2, 0x20, 0x20, 0x00, 0x81, 0xE2, 0x20, 0x80, 0xF3])
+    source = "ROUTINE(count_up) { set_ram8(g, 0x42u, 0u); }\n"
+    found = check_one(tmp_path, clear, source, start=START + loop)
+    assert found.outside > 0
+    assert found.different == 0
+
+
+def test_a_crash_in_c_names_the_routine(tmp_path):
+    with pytest.raises(RuntimeError, match="count_up crashed in C"):
+        check(tmp_path, "ROUTINE(count_up) { volatile uint8_t *nowhere = (volatile uint8_t *)(uintptr_t)(g->dp + 8u); *nowhere = 1u; }\n")
+
+
+def test_a_random_state_that_runs_out_of_stack_is_not_counted(tmp_path):
+    deep = bytes([0xA5, 0x41, 0xF0, 0x03, 0x20, 0x00, 0x81, 0x60])
+    start = START + bytes([0xC2, 0x30, 0xA2, 0xFF, 0x01, 0x9A, 0xE2, 0x30]) + bytes([0x64, 0x41]) + LOOP[:3] + bytes([0x80, 0xFB])
+    found = check_one(tmp_path, deep, "ROUTINE(count_up) { if (ram8(g, 0x41u) != 0u) { set_ram8(g, 0x44u, 9u); } }\n", start=start, tries=60, code={0x8100, 0x8102, 0x8104, 0x8107})
+    assert found.outside > 0
+    assert found.different == 0
+
+
+def test_a_random_long_pointer_into_empty_space_is_not_counted(tmp_path):
+    read = bytes([0xA7, 0x41, 0x8D, 0x48, 0x00, 0x60])
+    start = START + bytes([0xA9, 0x60, 0x85, 0x41, 0x64, 0x42, 0xA9, 0x7E, 0x85, 0x43]) + LOOP[:3] + bytes([0x80, 0xFB])
+    found = check_one(tmp_path, read, "ROUTINE(count_up) { set_ram8(g, 0x48u, mem8(g, ram24(g, 0x41u))); }\n", start=start, tries=200, code={0x8100, 0x8102, 0x8105})
+    assert found.outside > 0
+    assert found.different == 0
+
+
+def follow_test(tmp_path, read, wild, pointer, more=(), setup=(), wide=True, **options):
+    set_pointer = b"".join(bytes([0xA9, value, 0x85, 0x41 + i]) for i, value in enumerate(pointer))
+    start = START + set_pointer + bytes(setup) + (bytes([0xC2, 0x10]) if wide else b"") + LOOP[:3] + bytes([0x80, 0xFB])
+    source = f"ROUTINE(follow) {{ uint16_t at = ram16(g, 0x41u); set_ram8(g, 0x48u, ({wild}) ? 9u : mem8(g, {options.pop('address')})); }}\n"
+    code = set(range(0x8100, 0x8100 + len(read)))
+    routines = WILD_ROUTINES if wide else [Routine("follow", 0x008100, True, True, None, "rts")]
+    found = check_one(tmp_path, bytes(read), source, start=start, routines=routines, more=more, tries=300, code=code, **options)
+    assert found.same > 0
+    assert found.outside > 0
+    assert found.different == 0, found.message
+
+
+STORE = [0x8F, 0x48, 0x00, 0x00, 0x60]
+
+
+def test_a_random_null_object_is_not_counted(tmp_path):
+    follow_test(tmp_path, [0xA6, 0x41, 0xBD, 0x05, 0x00, *STORE], "at == 0u", (0x00, 0x01), address="at + 5u")
+
+
+def test_a_random_object_on_the_direct_page_must_be_in_work_ram(tmp_path):
+    follow_test(tmp_path, [0xA6, 0x41, 0xB5, 0x05, *STORE], "at < 0x1Bu || at >= 0x1FFBu", (0x00, 0x01), address="at + 5u", more=[(0x200, b"\x55" * 0x7D00)])
+
+
+def test_a_random_pointer_into_page_zero_is_not_counted(tmp_path):
+    follow_test(tmp_path / "a", [0xB2, 0x41, *STORE], "at < 0x100u", (0x50, 0x01), address="at", wide=False)
+    follow_test(tmp_path / "b", [0xA7, 0x41, *STORE], "at < 0x100u && ((ram8(g, 0x43u) & 0x40u) == 0u || (ram8(g, 0x43u) & 0x7Fu) == 0x7Eu)", (0x50, 0x01, 0x7E), address="ram24(g, 0x41u)", wide=False)
+    follow_test(tmp_path / "c", [0xB2, 0x41, *STORE], "at < 0x100u", (0x50, 0x01), address="0x7E0000u | at", wide=False, setup=[0xA9, 0x7E, 0x48, 0xAB])
+
+
+def test_a_random_index_across_the_end_of_a_bank_is_not_counted(tmp_path):
+    follow_test(tmp_path / "a", [0xA6, 0x41, 0xBD, 0x00, 0xF0, *STORE], "at >= 0x1000u", (0x50, 0x0F), address="0x7E0000u + 0xF000u + at", setup=[0xA9, 0x7E, 0x48, 0xAB])
+    follow_test(tmp_path / "b", [0xA6, 0x41, 0xBF, 0x00, 0xF0, 0x7F, *STORE], "at >= 0x1000u", (0x50, 0x0F), address="0x7F0000u + 0xF000u + at")
+    follow_test(tmp_path / "c", [0xA6, 0x41, 0xBF, 0x00, 0x03, 0x00, *STORE], "at >= 0x1D00u", (0x50, 0x1C), address="0x0300u + at")
+    follow_test(tmp_path / "d", [0xA6, 0x41, 0xBF, 0x00, 0xF0, 0x7E, *STORE], "at >= 0x1000u", (0x50, 0x0F), address="0x7E0000u + 0xF000u + at")
+
+
+def test_a_random_long_pointer_that_writes_to_rom_is_not_counted(tmp_path):
+    setup = [value for i, byte in enumerate((0x50, 0x31, 0x7E)) for value in (0xA9, byte, 0x85, 0x41 + i)]
+    write = bytes([0xA9, 0x07, 0x87, 0x41, 0x60])
+    routines = [Routine("follow", 0x008100, True, True, None, "rts")]
+    found = check_one(tmp_path, write, "ROUTINE(follow) { set_a8(g, 7u); uint32_t at = ram24(g, 0x41u); if ((at & 0x400000u) != 0u) { set_ram8(g, at, 7u); } else if ((at & 0xFFFFu) < 0x2000u) { set_ram8(g, at & 0x1FFFu, 7u); } else { reg_write8(g, at & 0xFFFFu, 7u); } }\n", start=START + bytes(setup) + LOOP[:3] + bytes([0x80, 0xFB]), routines=routines, tries=300, code=set(range(0x8100, 0x8105)))
+    assert found.same > 0
+    assert found.outside < found.tried // 2
+    assert found.outside > 0
+    assert found.different == 0, found.message
+
+
+LONG_LOOP = bytes([0x20, 0x00, 0x82, 0x80, 0xFB])
+LONG_ROUTINES = [Routine("long_one", 0x008200, True, True, None, "rts")]
+DMA_COPY = [0x9C, 0x21, 0x21, 0x9C, 0x00, 0x43, 0xA9, 0x22, 0x8D, 0x01, 0x43, 0xA5, 0x41, 0x8D, 0x02, 0x43, 0xA5, 0x42, 0x8D, 0x03, 0x43, 0x9C, 0x04, 0x43, 0xA9, 0x02, 0x8D, 0x05, 0x43, 0x9C, 0x06, 0x43, 0xA9, 0x01, 0x8D, 0x0B, 0x42, 0x60]
+
+
+def test_a_random_copy_out_of_scratch_is_not_counted(tmp_path):
+    writes = [("0x2121u", "0u"), ("0x4300u", "0u"), ("0x4301u", "0x22u"), ("0x4302u", "(uint8_t)at"), ("0x4303u", "(uint8_t)(at >> 8)"), ("0x4304u", "0u"), ("0x4305u", "2u"), ("0x4306u", "0u"), ("0x420Bu", "at < 0x20u ? 0u : 1u")]
+    body = " ".join(f"reg_write8(g, {port}, {value});" for port, value in writes)
+    start = START + bytes([0xA9, 0x10, 0x85, 0x41, 0xA9, 0x01, 0x85, 0x42]) + LONG_LOOP
+    found = check_one(tmp_path, b"\x60", f"ROUTINE(long_one) {{ uint16_t at = ram16(g, 0x41u); {body} }}\n", start=start, routines=LONG_ROUTINES, more=[(0x200, bytes(DMA_COPY))], tries=200, code=set(range(0x8200, 0x8230)))
+    assert found.same > 0
+    assert found.outside > 0
+    assert found.different == 0, found.message
+
+
+def test_sprites_written_across_the_start_of_the_blank_are_not_counted(tmp_path):
+    slow = bytes([0x9C, 0x02, 0x21, 0x9C, 0x03, 0x21, 0xA9, 0x07, 0x8D, 0x04, 0x21, 0xA0, 0x10, 0xA2, 0x00, 0xCA, 0xD0, 0xFD, 0x88, 0xD0, 0xF8, 0xA9, 0x09, 0x8D, 0x04, 0x21, 0x8D, 0x04, 0x21, 0x60])
+    source = "ROUTINE(long_one) { reg_write8(g, 0x2102u, 0u); reg_write8(g, 0x2103u, 0u); reg_write8(g, 0x2104u, 7u); reg_write8(g, 0x2104u, 9u); reg_write8(g, 0x2104u, 9u); }\n"
+    start = START + bytes([0xA9, 0x0F, 0x8D, 0x00, 0x21]) + LONG_LOOP
+    found = check_one(tmp_path, b"\x60", source, start=start, routines=LONG_ROUTINES, more=[(0x200, slow)], frames=12, limit=2000)
+    assert found.same > 0
+    assert found.outside > 0
+    assert found.different == 0, found.message
+
+
+def test_random_states_leave_a_stub_in_low_ram_alone(tmp_path):
+    stub = bytes([0xE6, 0x44, 0x60])
+    setup = b"".join(bytes([0xA9, value, 0x8D, i, 0x03]) for i, value in enumerate(stub))
+    source = "ROUTINE(count_up) { set_ram8(g, 0x44u, (uint8_t)(ram8(g, 0x44u) + 1u)); }\n"
+    found = check_one(tmp_path, bytes([0x20, 0x00, 0x03, 0x60]), source, start=START + setup + LOOP[:3] + bytes([0x80, 0xFB]), more=[(0x200, stub)], ram_code=[(0x008200, 0x000300, 3)], tries=100, code={0x8100, 0x8103, 0x8200, 0x8202})
+    assert found.same > 60
+    assert found.different == 0, found.message
+
+
+def test_a_routine_that_takes_long_gets_the_time_it_needs(tmp_path):
+    slow = bytes([0xA2, 0x80, 0xA0, 0x00, 0x88, 0xD0, 0xFD, 0xCA, 0xD0, 0xF8, 0xE6, 0x44, 0x60])
+    loop = bytes([0xF4, 0x00, 0x02, 0x2B, 0x80, 0xFE])
+    routines = [Routine("count_up", 0x008100, True, True, None, "rts", pages=(0x300,)), ROUTINES[1]]
+    source = "ROUTINE(count_up) { set_obj8(g, 0x44u, (uint8_t)(obj8(g, 0x44u) + 1u)); }\n"
+    found = check_one(tmp_path, slow, source, start=START + loop, routines=routines, tries=12, code=set(range(0x8100, 0x810D)), frames=1)
+    assert found.endless > 0
+    assert found.same > 0
+    assert found.different == 0, found.message
+
+
+def test_a_borrowed_page_holds_a_live_object(tmp_path):
+    loop = bytes([0xF4, 0x00, 0x02, 0x2B, 0xA9, 0x01, 0x8D, 0x58, 0x0D, 0x80, 0xFE])
+    routines = [Routine("count_up", 0x008100, True, True, None, "rts", pages=(0x0D18, 0x0D58, 0x0D98)), ROUTINES[1]]
+    source = "ROUTINE(count_up) { if (g->dp != 0x0D58u) { return; } set_obj8(g, 0x40u, (uint8_t)(obj8(g, 0x40u) + 1u)); }\n"
+    found = check_one(tmp_path, COUNT, source, start=START + loop, routines=routines, tries=40, code={0x8100, 0x8102, 0x8103, 0x8105, 0x8107}, frames=4)
+    assert found.same > 0
+    assert found.different == 0, found.message
+
+
+def test_a_routine_is_tried_without_a_live_object_when_none_comes(tmp_path):
+    loop = bytes([0xF4, 0x00, 0x02, 0x2B, 0x80, 0xFE])
+    routines = [Routine("count_up", 0x008100, True, True, None, "rts", pages=(0x0D18,)), ROUTINES[1]]
+    source = "ROUTINE(count_up) { set_obj8(g, 0x40u, (uint8_t)(obj8(g, 0x40u) + 1u)); }\n"
+    found = check_one(tmp_path, COUNT, source, start=START + loop, routines=routines, tries=12, code={0x8100, 0x8102, 0x8103, 0x8105, 0x8107}, frames=60)
+    assert found.same > 0
+
+
+def test_a_constant_pushed_with_a_wild_index_is_fine(tmp_path):
+    push = bytes([0xF4, 0x34, 0x12, 0x68, 0x68, 0xE6, 0x44, 0x60])
+    start = START + bytes([0xC2, 0x10, 0xA2, 0x00, 0x60]) + LOOP[:3] + bytes([0x80, 0xFB])
+    source = "ROUTINE(follow) { set_ram8(g, 0x44u, (uint8_t)(ram8(g, 0x44u) + 1u)); }\n"
+    found = check_one(tmp_path, push, source, start=start, routines=WILD_ROUTINES, tries=40, code=set(range(0x8100, 0x8108)))
+    assert found.outside == 0
+    assert found.different == 0, found.message
+
+
+def test_borrowed_states_come_from_many_frames(tmp_path):
+    ready = bytes([0xAD, 0x50, 0x00, 0xC9, 0x5A, 0xD0, 0xF9, 0xE6, 0x44, 0x60])
+    late = bytes([0xF4, 0x00, 0x02, 0x2B, 0xAD, 0x12, 0x42, 0x10, 0xFB, 0xAD, 0x12, 0x42, 0x30, 0xFB, 0xEE, 0x51, 0x00, 0xAD, 0x51, 0x00, 0xC9, 0x1E, 0xD0, 0xEC, 0xA9, 0x5A, 0x8D, 0x50, 0x00, 0x80, 0xFE])
+    routines = [Routine("count_up", 0x008100, True, True, None, "rts", pages=(0x300,)), ROUTINES[1]]
+    source = "ROUTINE(count_up) { if (ram8(g, 0x50u) == 0x5Au) { set_obj8(g, 0x44u, (uint8_t)(obj8(g, 0x44u) + 1u)); } }\n"
+    found = check_one(tmp_path, ready, source, start=START + late, routines=routines, tries=24, code=set(range(0x8100, 0x810A)), frames=200)
+    assert found.same > 0
+    assert found.different == 0, found.message
+
+
+def test_the_return_address_a_routine_drops_is_not_compared(tmp_path):
+    drop = bytes([0x68, 0x68, 0xA9, 0x07, 0x48, 0x68, 0xE6, 0x44, 0x60])
+    routines = [Routine("drop", 0x008200, True, True, None, "rts")]
+    source = "ROUTINE(drop) { set_ram8(g, 0x44u, (uint8_t)(ram8(g, 0x44u) + 1u)); }\n"
+    found = check_one(tmp_path, bytes([0x20, 0x00, 0x82, 0x60]), source, start=START + LOOP[:3] + bytes([0x80, 0xFB]), routines=routines, more=[(0x200, drop)])
+    assert found.same > 0
+    assert found.different == 0, found.message
+
+
+def test_a_random_page_in_the_hardware_registers_is_not_counted(tmp_path):
+    read = [0x0B, 0xD4, 0x41, 0x2B, 0xA5, 0x05, 0x2B, *STORE]
+    follow_test(tmp_path, read, "at >= 0x1FFBu || (at < 0x20u && at > 0u)", (0x10, 0x01), address="(uint16_t)(at + 5u)")
+
+
+def test_a_random_page_between_the_hardware_registers_is_not_counted(tmp_path):
+    read = [0x0B, 0xA5, 0x42, 0x29, 0x2A, 0xEB, 0xA9, 0x00, 0x5B, 0xA5, 0x45, 0x2B, 0x85, 0x48, 0x60]
+    follow_test(tmp_path, read, "(at & 0x2000u) != 0u", (0x00, 0x01), address="(at & 0x2A00u) | 0x45u", wide=False)
+
+
+def null_link(tmp_path, answer, tries=3, frames=4):
+    read = bytes([0xA2, 0x00, 0x00, 0xBD, 0x05, 0x00, 0x85, 0x48, 0x60])
+    loop = bytes([0xF4, 0x00, 0x02, 0x2B, 0x80, 0xFE])
+    routines = [Routine("count_up", 0x008100, True, False, None, "rts", pages=(0x300,)), ROUTINES[1]]
+    source = f"ROUTINE(count_up) {{ g->x = 0u; set_a8(g, {answer}); set_obj8(g, 0x48u, (uint8_t)g->a); }}\n"
+    return check_one(tmp_path, read, source, start=START + loop, routines=routines, tries=tries, code={0x8100, 0x8103, 0x8106, 0x8108}, frames=frames)
+
+
+def test_a_routine_with_no_clean_state_is_tried_with_empty_links(tmp_path):
+    found = null_link(tmp_path, "mem8(g, g->x + 5u)")
+    assert found.same > 0
+    assert found.tried > 3
+    assert found.different == 0, found.message
+
+
+def test_a_mistake_seen_only_with_empty_links_says_so(tmp_path):
+    found = null_link(tmp_path, "0x99u")
+    assert found.different > 0
+    assert "loose state" in found.message
+
+
+def test_c_that_waits_for_ever_is_wrong_and_does_not_stop_the_check(tmp_path):
+    found = check_one(tmp_path, COUNT, "ROUTINE(count_up) { for (;;) { wait_a_little(g); } }\n", limit=2)
+    assert found.different > 0
+    assert "never stops waiting" in found.message
+
+
+def test_a_routine_that_never_returns_is_dropped_early(tmp_path):
+    loop = bytes([0xF4, 0x00, 0x02, 0x2B, 0x80, 0xFE])
+    routines = [Routine("count_up", 0x008100, True, True, None, "rts", pages=(0x300,)), ROUTINES[1]]
+    found = check_one(tmp_path, bytes([0x80, 0xFE]), "ROUTINE(count_up) { (void)g; }\n", start=START + loop, routines=routines, tries=60, code={0x8100}, frames=2)
+    assert 0 < found.endless <= 12
+
+
+def test_a_borrowed_state_uses_the_usual_data_bank(tmp_path):
+    read = bytes([0xAD, 0x00, 0x82, 0x85, 0x48, 0x60])
+    loop = bytes([0xF4, 0x00, 0x02, 0x2B, 0xA9, 0x01, 0x48, 0xAB, 0x80, 0xFE])
+    routines = [Routine("count_up", 0x008100, True, True, None, "rts", pages=(0x300,)), ROUTINES[1]]
+    source = "ROUTINE(count_up) { set_a8(g, g->db); set_obj8(g, 0x48u, g->db == 6u ? mem8(g, 0x068200u) : 0x99u); }\n"
+    found = check_one(tmp_path, read, source, start=START + loop, routines=routines, tries=6, code={0x8100, 0x8103, 0x8105}, reads_rom={0x8100}, frames=2)
+    assert found.same > 0
+    assert found.different == 0, found.message
+
+
+def test_the_loose_pass_waits_until_a_movie_is_well_under_way(tmp_path):
+    found = null_link(tmp_path, "mem8(g, g->x + 5u)", tries=60, frames=300)
+    assert found.tried <= 60
+    assert found.outside > 0

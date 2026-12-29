@@ -11,6 +11,11 @@ from tools.rom import fmt_addr, load_rom, rom_path
 
 BUILD = ROOT / "build" / "port"
 MOVIES = ROOT / "movies"
+NEVER_RETURN = {"reset", "irq_idle", "crash_loop", "ram_irq_stub", "ram_crash_stub"}
+
+
+def chosen(ported, only):
+    return set(only or set(ported) - NEVER_RETURN)
 
 
 def merge(parts):
@@ -73,7 +78,7 @@ def main(argv=None):
     files = source_files(options.files or PORT / "src")
     folder = BUILD / ("all" if not options.files else "_".join(sorted(path.stem for path in files))[:80])
     library = build_port(folder, files, project.routines, project.names)
-    only = set(options.only or library.ported)
+    only = chosen(library.ported, options.only)
     addresses = {r.address for r in project.routines if r.name in only}
     movies = options.movies or choose_movies(project.hits, addresses, options.most, {name: len(load_movie(MOVIES / f"{name}.txt").steps) for name in project.hits})
     jobs = [(library.path, library.routines, library.ported, movie, only, options.limit, options.tries, 7 * i + 1, project.code, project.jumps, project.reads_rom, project.table_ends, project.ram_code) for i, movie in enumerate(movies)]

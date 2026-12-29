@@ -24,6 +24,8 @@ ENDS = "task_end"
 DATA_BANK = 0x06
 TABLE_SLACK = 2
 INDEXED = ("absolute_x", "absolute_y", "long_x", "absolute_x_indirect")
+PUSHES = ("PHA", "PHX", "PHY", "PEA", "PEI", "PER", "PHD")
+PULLS = ("PLA", "PLX", "PLY", "PLD")
 LEAKS = ROOT / "config" / "port.yaml"
 FACTS = ROOT / "build" / "facts"
 
@@ -110,25 +112,97 @@ def may_wait(cm, starts, waiting):
     return found
 
 
+def _calls_with_own_page(cm, start, starts):
+    seen = set()
+    found = set()
+    work = [(start, True, ())]
+    while work:
+        state = work.pop()
+        addr, own, pushed = state
+        if state in seen or addr not in cm.instrs or len(pushed) > 12:
+            continue
+        seen.add(state)
+        if addr != start and addr in starts:
+            if own:
+                found.add(addr)
+            continue
+        name = cm.instrs[addr].mnemonic
+        before = own
+        if name in PUSHES:
+            pushed += (name == "PHD" and own,)
+        elif name in PULLS:
+            own = own if name != "PLD" else bool(pushed) and pushed[-1]
+            pushed = pushed[:-1]
+        elif name == "TCD":
+            own = False
+        for dest, is_call in successors(cm, cm.instrs[addr]):
+            if not is_call:
+                work.append((dest, own, pushed))
+            elif before and dest in starts:
+                found.add(dest)
+    return found - {start}
+
+
+def _spread(found, unseen, sources, combine):
+    changed = True
+    while changed:
+        changed = False
+        for start in unseen:
+            known = [found[at] for at in sources.get(start, ()) if found[at]]
+            pages = tuple(sorted(combine(*map(set, known)))) if known else ()
+            changed |= not set(pages) <= set(found[start])
+            found[start] = tuple(sorted({*found[start], *pages}))
+
+
+def find_pages(cm, starts, known, logged):
+    found = {start: {known[start]} if start in known else set(logged.get(start, ())) for start in starts}
+    unseen = {start for start in starts if not found[start]}
+    calls = {start: _calls_with_own_page(cm, start, starts) for start in starts}
+    for start in starts:
+        for at in _body(cm, start, starts):
+            for dest, _ in successors(cm, cm.instrs[at]):
+                if dest in unseen and dest != start:
+                    found[dest] |= set(logged.get(at, ()))
+    found = {start: tuple(sorted(pages)) for start, pages in found.items()}
+    callers = {}
+    for start, dests in calls.items():
+        for dest in dests:
+            callers.setdefault(dest, set()).add(start)
+    _spread(found, {start for start in unseen if not found[start]}, callers, set().union)
+    _spread(found, {start for start in unseen if not found[start]}, calls, set.intersection)
+    owners = {}
+    for start in starts:
+        for at in _body(cm, start, starts):
+            owners.setdefault(at, set()).add(start)
+    shared = {start: set().union(*(owners[at] for at in _body(cm, start, starts))) - {start} for start in unseen if not found[start]}
+    _spread(found, set(shared), shared, set().union)
+    return found
+
+
 def _hits(folder, movies, starts):
     found = {}
+    pages = {}
     reads = set()
     for path in (folder / f"{movie.stem}.log" for movie in sorted(movies.glob("*.txt"))):
         if not path.is_file():
             raise FileNotFoundError(f"{path}; run python -m tools.play movies/*.txt")
         with open(path, encoding="ascii") as file:
             lines = file.readlines()
-        found[path.stem] = {at for at in (int(line[3:9], 16) for line in lines if line.startswith("op ")) if at in starts}
+        ops = {int(line[3:9], 16): line for line in lines if line.startswith("op ")}
+        found[path.stem] = set(ops) & set(starts)
+        for at in ops:
+            pages.setdefault(at, set()).update(int(page, 16) for page in ops[at].split()[5].split(";"))
         for _, start, length, site in (line.split() for line in lines if line.startswith("read ")):
             reads.add((int(start, 16), int(length), int(site, 16)))
-    return found, reads
+    return found, reads, pages
 
 
 def rom_readers(cm, bodies, sites):
     found = set(sites)
     for body in bodies.values():
         modes = {cm.instrs[at].mode for at in body if at in sites}
-        found.update(at for at in body if cm.instrs[at].mode in modes and cm.instrs[at].mode in ("absolute_x", "absolute_y"))
+        indexed = [at for at in body if cm.instrs[at].mode in ("absolute_x", "absolute_y")]
+        found.update(at for at in indexed if cm.instrs[at].mode in modes or isinstance(cm.data_bank.get(at), int) and cm.data_bank[at] != DATA_BANK)
     return found
 
 
@@ -154,7 +228,7 @@ def table_ends(cm, bodies, labels, reads):
             root = labels[ordered[max(bisect_right(ordered, base + TABLE_SLACK) - 1, 0)]] + "_"
             place = max(base + TABLE_SLACK, crossed.get(base, 0) - 1)
             end = next((x for x in ordered[bisect_right(ordered, place):] if x not in bases.values() and not labels[x].startswith(root)), None)
-            stop = bisect_right(code, base)
+            stop = bisect_right(code, max(base, crossed.get(base, 0) - 1))
             found = [x for x in (end, code[stop] if stop < len(code) else None) if x is not None]
             if found:
                 ends[at] = max(ends.get(at, 0), min(found))
@@ -186,17 +260,17 @@ def _read_project():
     tasks = dict.fromkeys(may_wait(cm, starts, {named[name] for name in WAITS}), "may_wait")
     tasks |= {named[name]: "waits" for name in WAITS} | {named[ENDS]: "ends"}
     wide = {c.addr for c in cm.mixed_flags if c.first[1] != c.second[1]}
+    hits, reads, logged = _hits(FACTS, ROOT / "movies", starts)
+    pages = find_pages(cm, starts, {at: page for at in starts if isinstance(page := cm.direct_page.get(at), int)}, logged)
     routines = []
     for start in sorted(starts):
         m, x = cm.flags[start]
-        page = cm.direct_page.get(start)
-        routines.append(Routine(symbols.name_for(start), start, m, x, cm.data_bank.get(start), kinds[start], frozenset(outputs[start]), page if isinstance(page, int) else None, tasks.get(start, "none"), WAITS.get(symbols.name_for(start), False), x and start in wide))
+        routines.append(Routine(symbols.name_for(start), start, m, x, cm.data_bank.get(start), kinds[start], frozenset(outputs[start]), pages[start], tasks.get(start, "none"), WAITS.get(symbols.name_for(start), False), x and start in wide))
     fields = {field.name: field.offset for struct in structs.values() for field in struct.all_fields()}
     labels = {at: name for at, name in symbols.rom.items() if at not in starts}
     labels |= {at: symbols.name_for(at) for at in never_entered(cm)}
     labels |= all_data_names(rom, cm, symbols, structs, starts - set(cm.not_routines))
     jumps = {at: tuple(targets) for at, targets in cm.indirect_targets.items() if at in cm.instrs}
-    hits, reads = _hits(FACTS, ROOT / "movies", starts)
     bodies = {symbols.name_for(a): _body(cm, a, starts) for a in starts}
     ends = table_ends(cm, bodies, labels, reads)
     return Project(

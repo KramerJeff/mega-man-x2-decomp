@@ -1,4 +1,4 @@
-from tools.check_port import merge, report
+from tools.check_port import chosen, merge, report
 from tools.port import Result, Routine
 from tools.port_project import Project
 
@@ -31,3 +31,9 @@ def test_all_right_is_good():
     text, good = report(PROJECT, results, bytes(covered))
     assert good
     assert text == "0 wrong, 2 right, 0 not run; 3 of 3 instructions reached"
+
+
+def test_routines_that_never_return_are_left_out_unless_named():
+    ported = {"one", "reset", "crash_loop"}
+    assert chosen(ported, None) == {"one"}
+    assert chosen(ported, ["reset"]) == {"reset"}

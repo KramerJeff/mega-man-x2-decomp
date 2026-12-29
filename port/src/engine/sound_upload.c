@@ -15,6 +15,7 @@
 #define LOWER_MUSIC 0xFFu
 #define FIRST_SONG 0x10u
 #define NO_MORE_SAMPLES 0xFFu
+#define UPLOAD_COMMAND 0x02u
 #define FADE_TIME 0x04u
 #define WIDEST_PAN 0x7F
 
@@ -93,6 +94,7 @@ ROUTINE(sound_upload) {
         .bank = (uint8_t)(rom8(g, SOUND_UPLOAD_TABLE + entry + 2u) + SOUND_BANK),
         .at = rom16(g, SOUND_UPLOAD_TABLE + entry) & 0x7FFFu,
     };
+    set_ram8(g, UPLOAD_COMMAND, command);
     if (entry != 0u) {
         ask_for_upload(g, command);
     }

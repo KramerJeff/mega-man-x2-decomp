@@ -357,8 +357,8 @@ static void shake(Game *g, Shake axis, uint8_t time, uint8_t period) {
     set_ram8(g, axis.phase, 0u);
     set_a8(g, axis.bit);
     set_ram8(g, WRAM_CAMERA_SHAKE, ram8(g, WRAM_CAMERA_SHAKE) | axis.bit);
-    g->x &= 0xFFu;
-    g->y &= 0xFFu;
+    g->x = time;
+    g->y = period;
 }
 
 static const Shake SHAKE_X = {SHAKE_SIZE_X, SHAKE_TIME_X, SHAKE_PERIOD_X, SHAKE_TIMER_X, SHAKE_PHASE_X, 1u};

@@ -39,7 +39,32 @@ Three things are not compared:
 
 ## Random states
 
-Movies do not reach every branch. After each check the RAM bytes the routine has just read are changed at random, up to 60 times a movie, and both versions run again. A routine no movie reaches is started in a state borrowed from another. If the original then runs outside the known code, the state is not possible and does not count. The same goes for a jump table that leads somewhere its table does not point, an index past the end of a table, and an object pointer that leads out of work RAM.
+Movies do not reach every branch. After each check the RAM bytes the routine has just read are changed at random, up to 60 times a movie, and both versions run again. Code held in RAM is left alone.
+
+A routine no movie reaches borrows a state from another routine. Its direct page is one the routine really uses, taken from the logs and from its callers. If that page is an object, the object must be live. A routine that gets nowhere waits before it borrows again, longer each time. One that has never returned after 6 tries is dropped.
+
+Some routines need more than that: a graphics pointer or a partner object that only their own fight sets up. If every borrowed state was impossible, the routine gets a second pass, in which a pointer may lead to page zero. Both versions then read the same leftovers, so most of the code can still be compared. A difference found this way says `loose state` and proves less: the routine may have read scratch memory it had just written.
+
+A made-up state can be impossible. Then the original does something no real state makes it do, and the state does not count. These are:
+
+| What the original does | Why it is impossible |
+| --- | --- |
+| runs outside the known code, or jumps where its table does not point | the game never does |
+| reads past the end of a table, or goes across the end of a bank | same |
+| follows an object pointer out of work RAM, to `$0000`, into scratch or into its own stack | no object is there |
+| follows a data pointer into page zero, its own stack or empty space | no data is there |
+| writes through a pointer into ROM | the game never does |
+| copies with DMA from scratch, its own stack or empty space | same |
+| goes 256 bytes deep in stack | the routine calls itself for ever |
+
+Four more differences do not count, because they come from the check and not from the C:
+
+- The routine was called with A in the other width.
+- The screen's blank began during the check and the sprites differ. The blank resets the sprite address, and C runs in no time.
+- X or Y differs only above the width the original returned with.
+- The return address differs after a routine dropped it to leave its caller too.
+
+If the C waits far longer than the original did, the check stops it and says `it never stops waiting`.
 
 `not reached` lists instructions that no run got to. The C for them was read, not proved.
 
