@@ -275,7 +275,7 @@ ROUTINE(scriver_drill_begin) {
 ROUTINE(scriver_drill) {
     bool still_near = false;
     set_obj8(g, SCRIVER_DRILL_TOUCHED, 0u);
-    set_obj16(g, OBJ_HITBOX, (uint16_t)SCRIVER_DRILL_HITBOX_2);
+    set_obj16(g, OBJ_HITBOX, (uint16_t)SCRIVER_DRILL_HITBOX);
     g->x = PLAYER_OBJECT;
     if (player_alive(g)) {
         check_overlap(g);
@@ -289,7 +289,7 @@ ROUTINE(scriver_drill) {
     }
     g->x &= 0xFFu;
     if (still_near) {
-        set_obj16(g, OBJ_HITBOX, (uint16_t)SCRIVER_DRILL_HITBOX);
+        set_obj16(g, OBJ_HITBOX, (uint16_t)SCRIVER_DRILL_BEGIN_HITBOX);
     } else {
         start_anim(g, 4u);
         set_obj8(g, OBJ_STATE, 0x0Eu);

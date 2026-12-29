@@ -6,6 +6,8 @@ code_pointers:
 - {at: $00:8861, bank: 0x7E, m8: true, x8: true}
 - {at: $00:80A7, bank: 0x00, m8: true, x8: true}
 - {at: $00:AD28, bank: 0x00, m8: true, x8: true}
+- {at: $00:AF0F, bank: 0x00, m8: true, x8: true}
+- {at: $00:B04B, bank: 0x00, m8: true, x8: true}
 - {at: $00:B0F1, bank: 0x00, m8: true, x8: true}
 - {at: $00:B24B, bank: 0x00, m8: true, x8: true}
 - {at: $00:EA2B, bank: 0x00, m8: true, x8: true}
@@ -236,6 +238,22 @@ record_pointers:
 - {start: $06:CC58, stride: 8, offset: 2, bank: 0x06, count: 8}
 data_pointer_halves:
 - {hi: $00:80E4, lo: $00:80DF, bank: 0x02}
+- {hi: $02:C233, lo: $02:C22F, bank: 0x06}
+- {hi: $02:C339, lo: $02:C335, bank: 0x06}
+- {hi: $02:C549, lo: $02:C545, bank: 0x06}
+- {hi: $02:C5ED, lo: $02:C5E9, bank: 0x06}
+- {hi: $02:C5FA, lo: $02:C5F6, bank: 0x06}
+- {hi: $02:C861, lo: $02:C85D, bank: 0x06}
+- {hi: $02:D7F0, lo: $02:D7EC, bank: 0x06}
+- {hi: $03:8DB8, lo: $03:8DB4, bank: 0x06}
+- {hi: $07:A811, lo: $07:A80D, bank: 0x06}
+- {hi: $07:A897, lo: $07:A893, bank: 0x06}
+- {hi: $07:A93F, lo: $07:A93B, bank: 0x06}
+- {hi: $07:AA09, lo: $07:AA05, bank: 0x06}
+- {hi: $29:883A, lo: $29:8836, bank: 0x06}
+- {hi: $29:8A6C, lo: $29:8A68, bank: 0x06}
+- {hi: $29:8AD9, lo: $29:8AD5, bank: 0x06}
+- {hi: $29:8B75, lo: $29:8B71, bank: 0x06}
 pointer_bytes:
 - {lo: $06:A30D, hi: $06:A310, bank: 0x02}
 data_pointers:
@@ -263,6 +281,7 @@ data_pointers:
 - {at: [$29:A20D, $29:A258, $29:A2EB, $29:A8CE, $29:AB18, $29:B5DA, $29:BB5E, $29:BE04, $29:BF24, $29:BF45, $29:BF5F, $29:C8DB], bank: 0x06}
 - {at: [$29:C993, $29:CCA7, $29:CD86, $2A:C231, $2A:C35D, $2A:C6F1, $2A:CE50, $2A:CEA3, $2A:E75A, $2A:E7D9, $2A:E831, $2A:E888], bank: 0x06}
 - {at: [$2A:E8FC, $2A:EC6D, $2A:ED3A, $2A:EDB6, $2A:EEDE, $2A:EF05], bank: 0x06}
+- {at: [$03:9D69, $03:AFFE, $03:D292, $03:DC89, $03:DD34, $04:D636, $07:DB3E, $2A:EE6B], bank: 0x06}
 - {at: [$01:8129, $01:81AC, $01:9215, $01:95D5, $01:9892, $01:A047, $01:A1E3, $01:A591, $01:A714, $02:B08C, $03:AAFD, $03:B715], bank: 0x05}
 - {at: [$03:E30A, $03:E38D, $03:E4C6, $03:E6AE, $04:8A07, $04:ABC4, $07:84D7, $07:8986, $07:BE71, $07:BE7B, $07:E43E, $08:ADA4], bank: 0x05}
 - {at: [$08:B127, $08:B3FB, $08:E5C0, $08:F192, $08:F302, $08:FB51, $08:FC76, $29:9374, $29:9B2D, $29:B410, $29:B5D5, $2A:AF06], bank: 0x05}

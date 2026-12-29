@@ -14,9 +14,14 @@ BYTE = re.compile(r"\$([0-9A-F]{2})")
 BANK_FILE = re.compile(r"bank_([0-9A-F]{2})\.asm$")
 DATA_LINE = re.compile(r"(db|dw|dl|incbin|fill|fillbyte|%cx_\w+)\b")
 HEADER = "rom_header:"
+FULL = "full"
 
 
 class ShiftError(Exception):
+    pass
+
+
+class BankIsFull(ShiftError):
     pass
 
 
@@ -57,7 +62,7 @@ def shift_lines(lines, label=None):
             raise ShiftError(f"bank ${bank} has no label {label}")
     free = _free_line(lines, at)
     if free is None:
-        raise ShiftError(f"bank ${bank} has no free space at its end")
+        raise BankIsFull(f"bank ${bank} has no free space at its end")
     follows = next((line for line in lines[at:] if not line.endswith(":")), "db")
     extra = "db $00" if label is None or DATA_LINE.match(follows) else "nop"
     left = BYTE.findall(lines[free])[:-1]
@@ -81,9 +86,11 @@ def load_points(path):
 def default_inserts(asm, points):
     found = {}
     for bank, path in _bank_files(asm).items():
+        if points.get(bank) == FULL:
+            continue
         try:
             shift_lines(_lines(path), points.get(bank))
-        except ShiftError:
+        except BankIsFull:
             continue
         found[bank] = points.get(bank)
     return found

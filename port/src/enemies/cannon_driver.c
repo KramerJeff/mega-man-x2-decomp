@@ -165,7 +165,7 @@ ROUTINE(cannon_driver_ambush_break_out) {
     } while (obj8(g, AMBUSH_COUNT) < 8u);
     set_obj16(g, OBJ_X_SPEED, 0x0200u);
     set_obj16(g, OBJ_Y_SPEED, 0x0200u);
-    set_obj16(g, OBJ_HITBOX, (uint16_t)CANNON_DRIVER_AMBUSH_BREAK_OUT_HITBOX);
+    set_obj16(g, OBJ_HITBOX, (uint16_t)CANNON_DRIVER_AMBUSH_START_HITBOX);
     g->x &= 0xFFu;
     set_obj8(g, AMBUSH_COUNT, 0u);
     set_obj8(g, OBJ_Y_ACCEL, 0x40u);

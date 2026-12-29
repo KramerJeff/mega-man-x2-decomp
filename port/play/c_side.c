@@ -14,8 +14,6 @@
 #define TASK_STACK_BYTES 0x100000u
 #define START_DMA 0x420Bu
 #define BLANKING 0x4212u
-#define IRQ_TARGET 0x1FF4u
-#define SPLIT_SCREEN_IRQ 0x2468u
 #define PROGRAM_BASE 0x09u
 
 static void fail(CSide *side) {
@@ -130,7 +128,18 @@ void c_side_resume_task(CSide *side, uint8_t slot) {
     SwitchToFiber(side->tasks[slot >> 4]);
 }
 
+void c_side_check_late(CSide *side) {
+    if (side->cut != 0u && --side->cut == 0u) {
+        set_ram8(&side->game, FRAME_FLAG, NMI_DONE);
+        side->is_cut = true;
+    }
+}
+
 void c_side_pause_task(CSide *side) {
+    if (side->is_cut) {
+        side->is_cut = false;
+        set_ram8(&side->game, FRAME_FLAG, 0u);
+    }
     SwitchToFiber(side->loop);
 }
 
@@ -167,11 +176,14 @@ bool c_side_open(CSide *side, const uint8_t *rom, uint32_t rom_size, bool wants_
     return !side->failed;
 }
 
-static void serve(CSide *side, bool is_nmi) {
+static void serve(CSide *side, bool is_nmi, Timing timing) {
     Snes *snes = side->console->snes;
     ChipTime time = chip_time(snes);
     Game kept = side->game;
     snes->autoJoyTimer = 0u;
+    if (timing.kind == STEP_LAGGED) {
+        set_ram8(&side->game, FRAME_FLAG, is_nmi ? NMI_DONE : IRQ_DONE);
+    }
     if (is_nmi) {
         nmi_handler(&side->game);
     } else {
@@ -179,7 +191,10 @@ static void serve(CSide *side, bool is_nmi) {
     }
     side->game = kept;
     set_chip_time(snes, &time);
-    if (!side->failed) {
+    if (timing.kind != STEP_PLAYED) {
+        set_ram8(&side->game, FRAME_FLAG, 0u);
+    } else if (!side->failed) {
+        side->cut = timing.cut;
         run_game(side);
     }
 }
@@ -188,7 +203,7 @@ static bool wants_irq(CSide *side) {
     return side->console->snes->cpu->irqWanted && ram16(&side->game, IRQ_TARGET) == SPLIT_SCREEN_IRQ;
 }
 
-Event c_side_next(CSide *side) {
+Event c_side_next(CSide *side, Timing timing) {
     Snes *snes = side->console->snes;
     Cpu *cpu = snes->cpu;
     while (!cpu->nmiWanted && !wants_irq(side)) {
@@ -199,7 +214,8 @@ Event c_side_next(CSide *side) {
         }
     }
     bool is_nmi = cpu->nmiWanted;
-    serve(side, is_nmi);
+    bool ticks = is_nmi || is_split_tick(snes->ram);
+    serve(side, is_nmi, ticks ? timing : (Timing){STEP_PLAYED, 0u});
     return is_nmi ? EVENT_NMI : EVENT_IRQ;
 }
 

@@ -2,8 +2,9 @@ import subprocess
 
 import pytest
 
-from tools.movie import Step
-from tools.play_port import FOLDER, Play, build_play, build_program, hold_stage, verify
+from tools.console import DROPPED, LAGGED, Console
+from tools.movie import Step, parse_movie
+from tools.play_port import FOLDER, Play, build_play, build_program, hold_stage, verify, verify_steps
 from tools.port import PORT
 from tools.port_chip import chip_jobs
 from tools.port_project import load_project
@@ -45,6 +46,44 @@ def test_one_wrong_byte_is_found(library, rom):
     play.rams[0][0x1D00] ^= 0xFF
     assert not play.frame()
     assert "RAM 01D00 is FF not 00" in play.message
+
+
+TIMED = "steps\nwait 60\ncut 2\nwait 20\nlag start 2\nwait 5\ndrop none 1\nwait 40\npress start 3\nwait 60\n"
+
+
+def test_the_c_game_keeps_the_timing_of_a_tas(library, rom):
+    movie = parse_movie(TIMED)
+    assert verify_steps(library, rom, movie) == (len(movie.steps), "")
+
+
+def test_the_c_game_steps_like_the_emulator(library, rom):
+    movie = parse_movie(TIMED)
+    play, console = Play(library, rom, verify=False), Console(rom)
+    try:
+        console.start_steps()
+        for step in movie.steps:
+            assert play.step(step.buttons, step.kind, step.cut)
+            console.step(step.buttons, step.kind, step.cut)
+            assert bytes(play.rams[0][0x09CB:0x09D0]) == bytes(console.ram[0x09CB:0x09D0])
+        assert bytes(play.rams[0][0xA8:0xC0]) == bytes(console.ram[0xA8:0xC0])
+    finally:
+        console.close()
+
+
+@pytest.mark.parametrize("kind", [LAGGED, DROPPED])
+def test_the_c_game_logic_skips_a_late_frame(library, rom, kind):
+    play = Play(library, rom, verify=False)
+    for _ in range(60):
+        assert play.step()
+    ran, interrupts = play.rams[0][0x09CB], play.rams[0][0x09CF]
+    assert play.step(0, kind)
+    assert (play.rams[0][0x09CB], play.rams[0][0x09CF]) == (ran, interrupts + 1)
+
+
+def test_a_broken_expect_stops_the_c_game(library, rom):
+    frames, message = verify_steps(library, rom, parse_movie("steps\nwait 4\nexpect 09D6 55\nwait 1\n"))
+    assert frames == 4
+    assert "$09D6 is 37, not 55" in message
 
 
 def test_the_c_game_plays_alone(library, rom):

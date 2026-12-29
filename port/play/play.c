@@ -77,8 +77,8 @@ static void match_sound(Play *play, int more) {
     run_sound_to(c, end + (uint32_t)more);
 }
 
-static bool step(Play *play, Event *event) {
-    *event = c_side_next(&play->c);
+static bool step(Play *play, Event *event, Timing timing) {
+    *event = c_side_next(&play->c, timing);
     if (play->c.failed) {
         return false;
     }
@@ -86,7 +86,7 @@ static bool step(Play *play, Event *event) {
         sound_host_run(&play->c.sound, *event == EVENT_IRQ ? 0u : SOUND_CYCLES_A_FRAME);
         return true;
     }
-    Event wanted = rom_side_next(&play->rom, play->message);
+    Event wanted = rom_side_next(&play->rom, timing, play->message);
     if (wanted != *event) {
         say(play->message, " the C game had event %d, the ROM %d;", (int)*event, (int)wanted);
         return false;
@@ -117,8 +117,7 @@ Play *play_new(const uint8_t *rom, uint32_t rom_size, bool verify) {
     return play;
 }
 
-bool play_frame(Play *play, uint32_t buttons, bool draw) {
-    Event event = EVENT_NONE;
+static bool begin(Play *play, uint32_t buttons, bool draw) {
     if (play->message[0] != '\0') {
         return false;
     }
@@ -127,13 +126,40 @@ bool play_frame(Play *play, uint32_t buttons, bool draw) {
     if (play->verify) {
         play->rom.console->snes->input1->currentState = (uint16_t)buttons;
     }
+    return true;
+}
+
+bool play_frame(Play *play, uint32_t buttons, bool draw) {
+    Event event = EVENT_NONE;
+    if (!begin(play, buttons, draw)) {
+        return false;
+    }
     for (uint32_t i = 0u; i < MOST_EVENTS && event != EVENT_NMI && event != EVENT_VBLANK; i++) {
-        if (!step(play, &event)) {
+        if (!step(play, &event, (Timing){STEP_PLAYED, 0u})) {
             return false;
         }
     }
     play->frame++;
     return true;
+}
+
+bool play_step(Play *play, uint32_t buttons, uint32_t kind, uint32_t cut, bool draw) {
+    const uint8_t *ram = play->c.console->snes->ram;
+    Event event = EVENT_NONE;
+    if (!begin(play, buttons, draw)) {
+        return false;
+    }
+    for (uint32_t i = 0u; i < MOST_EVENTS; i++) {
+        if (!step(play, &event, (Timing){(StepKind)kind, cut})) {
+            return false;
+        }
+        if (event == EVENT_NMI || (event == EVENT_IRQ && (ram[SPLIT_COUNT] & 1u) != 0u)) {
+            play->frame++;
+            return true;
+        }
+    }
+    say(play->message, "no interrupt starts a frame;");
+    return false;
 }
 
 const char *play_message(const Play *play) {

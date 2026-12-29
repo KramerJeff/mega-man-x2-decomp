@@ -413,15 +413,15 @@ ROUTINE(sea_canthller_choose_attack) {
         set_obj8(g, ATTACK_DELAY, (uint8_t)(delay - 1u));
         return;
     }
-    set_obj16(g, ATTACK_TABLE, (uint16_t)SEA_CANTHLLER_CHOOSE_ATTACK_DATA);
+    set_obj16(g, ATTACK_TABLE, (uint16_t)SEA_CANTHLLER_CHOOSE_ATTACK_DATA_2);
     uint16_t gap = (uint16_t)(ram16(g, WRAM_PLAYER_X) - obj16(g, OBJ_X));
     g->a = gap;
     if (gap < 0x8000u) {
         if (gap >= 0x0040u) {
-            set_obj16(g, ATTACK_TABLE, (uint16_t)SEA_CANTHLLER_CHOOSE_ATTACK_DATA_2);
+            set_obj16(g, ATTACK_TABLE, (uint16_t)SEA_CANTHLLER_CHOOSE_ATTACK_DATA_3);
         }
     } else if (gap < 0xFFC0u) {
-        set_obj16(g, ATTACK_TABLE, (uint16_t)(SEA_CANTHLLER_CHOOSE_ATTACK_DATA - 0x10u));
+        set_obj16(g, ATTACK_TABLE, (uint16_t)SEA_CANTHLLER_CHOOSE_ATTACK_DATA);
     }
     g->x &= 0xFFu;
     random(g);

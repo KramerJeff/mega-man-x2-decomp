@@ -55,6 +55,10 @@ A stream may run from the end of one bank into the start of the next. All 165 en
 
 ## Moving the data
 
-`python -m tools.play_shifted` adds a byte to every bank that has room, assembles, and replays every movie. Two streams cross into a bank from the one before, so `config/shift_points.txt` puts the extra byte of banks `$0C` and `$27` after them. Banks `$09` to `$0B`, `$1A` to `$26`, `$2A` and `$2D` are full.
+`python -m tools.play_shifted` adds a byte to every bank that has room, assembles, and replays every movie. A stream crosses into bank `$27` from the one before, so `config/shift_points.txt` puts that bank's extra byte after it. The same file marks bank `$0C` as full: its last 32 bytes look free, but they are the end of a stage select portrait. Banks `$09` to `$0B`, `$1A` to `$26`, `$2A` and `$2D` are full.
 
 `config/logged_pointers.txt` holds the pointers seen in play. The emulator remembers which ROM byte each register and RAM byte came from, and logs it when the value is used as an address.
+
+Some code writes a pointer one byte at a time, and two routines change only its low byte: `installer_fly_to_spot` and `scriver_drill_begin`. The high byte stays from an earlier 16-bit load, so the two hitboxes must stay on the same page (`$BBxx` and `$C1xx`) when data moves.
+
+New logs can rename a label that has no name in `rom.txt`, because it is named after its first reader. The C uses these names, so compare the address of every label in `port/` before and after a merge. A name can move to another address and still compile.

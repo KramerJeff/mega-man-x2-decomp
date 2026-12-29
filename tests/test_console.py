@@ -78,6 +78,22 @@ def test_state_round_trip(console):
     assert bytes(one.ram) == after
 
 
+def test_equal_consoles_save_equal_states(console):
+    one, two = (console(tiny_rom(bytes.fromhex("80FE"))) for _ in range(2))
+    assert one.save() == two.save()
+
+
+def test_a_loaded_console_saves_what_it_loaded(console):
+    one, two = (console(tiny_rom(bytes.fromhex("80FE")), facts=True) for _ in range(2))
+    one.frame()
+    state = one.save()
+    two.load(state)
+    assert two.save() == state
+    one.frame()
+    two.frame()
+    assert two.save() == one.save()
+
+
 @pytest.mark.real_rom
 class TestRealGame:
     def test_boots_and_shows_something(self, console, rom):

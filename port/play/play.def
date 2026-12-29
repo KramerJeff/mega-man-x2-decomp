@@ -2,6 +2,7 @@ EXPORTS
     play_new
     play_free
     play_frame
+    play_step
     play_message
     play_ram
     play_picture

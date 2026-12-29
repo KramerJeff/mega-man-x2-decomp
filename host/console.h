@@ -8,10 +8,15 @@
 typedef struct {
     Snes *snes;
     Facts *facts;
+    bool is_held;
+    uint32_t polls;
+    uint32_t moved;
 } Console;
 
 Console *console_new(const uint8_t *rom, uint32_t rom_size);
 void console_free(Console *console);
+void console_watch(Console *console);
+void console_opcode(Console *console);
 void console_frame(Console *console, uint32_t buttons, bool draw);
 uint8_t *console_ram(Console *console);
 uint16_t *console_vram(Console *console);

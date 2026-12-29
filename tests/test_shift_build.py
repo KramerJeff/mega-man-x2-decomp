@@ -101,3 +101,17 @@ def test_shift_points_file(tmp_path):
 def test_a_label_that_leaves_the_scope_alone_is_found_too():
     lines = ["org $018000", "rts", "#walk_data:", "db $01", PAD]
     assert shift_lines(lines, "walk_data")[1:4] == ["rts", "db $00", "#walk_data:"]
+
+
+def test_a_bank_whose_last_bytes_are_data_can_be_marked_full(tmp_path):
+    for bank in ("01", "02"):
+        (tmp_path / f"bank_{bank}.asm").write_text(f"org ${bank}8000\ndb $01\n{PAD}\n")
+    path = tmp_path / "points.txt"
+    path.write_text("01 full\n")
+    assert default_inserts(tmp_path, load_points(path)) == {0x02: None}
+
+
+def test_a_wrong_label_in_the_shift_points_is_an_error(tmp_path):
+    (tmp_path / "bank_01.asm").write_text(f"org $018000\ndb $01\n{PAD}\n")
+    with pytest.raises(ShiftError, match="no label nowhere"):
+        default_inserts(tmp_path, {0x01: "nowhere"})

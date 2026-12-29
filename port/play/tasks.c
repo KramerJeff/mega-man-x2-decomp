@@ -83,6 +83,7 @@ ROUTINE(task_wait_long) {
 }
 
 ROUTINE(task_yield_if_late) {
+    c_side_check_late(g->host);
     uint8_t flag = ram8(g, FRAME_FLAG);
     g->n = (flag & 0x80u) != 0u;
     g->v = (flag & 0x40u) != 0u;

@@ -93,7 +93,7 @@ ROUTINE(flying_moth_enter) {
 
 ROUTINE(flying_moth_load) {
     set_obj8(g, OBJ_WEAKNESS, 0u);
-    set_obj16(g, OBJ_HITBOX, (uint16_t)FLYING_MOTH_HOVER_HITBOX);
+    set_obj16(g, OBJ_HITBOX, (uint16_t)FLYING_MOTH_LOAD_HITBOX);
     g->x = 0x0Fu;
     check_stage_12(g);
     if (g->z) {
@@ -192,7 +192,7 @@ ROUTINE(flying_moth_hover) {
         set_obj8(g, WING_SCRIPT, 0x80u);
         set_obj16(g, OBJ_X_SPEED, 0xFF00u);
         set_obj16(g, OBJ_Y_SPEED, 0u);
-        set_obj16(g, OBJ_HITBOX, (uint16_t)FLYING_MOTH_HOVER_HITBOX);
+        set_obj16(g, OBJ_HITBOX, (uint16_t)FLYING_MOTH_LOAD_HITBOX);
         set_obj8(g, OBJ_Y_ACCEL, 0x10u);
         set_obj8(g, OBJ_X_ACCEL, 0u);
         clear_attr_bits(g, MIRROR);
@@ -354,7 +354,7 @@ ROUTINE(flying_moth_beam_open) {
         set_obj8(g, WING_FRAME, 1u);
         set_obj8(g, WING_SCRIPT, 0x80u);
         start_anim(g, 1u);
-        set_obj16(g, OBJ_HITBOX, (uint16_t)FLYING_MOTH_HOVER_HITBOX);
+        set_obj16(g, OBJ_HITBOX, (uint16_t)FLYING_MOTH_LOAD_HITBOX);
         set_obj8(g, OBJ_STEP, 4u);
     }
 }

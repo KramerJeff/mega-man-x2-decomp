@@ -9,6 +9,9 @@
 #define ROM_BYTES 0x180000u
 #define FULL_BYTES 0x200000u
 #define TAIL_START 0x100000u
+#define SOUND_PORTS 0x2140u
+#define SOUND_CYCLES_A_READ 16
+#define BLANKING 0x4212u
 
 Console *console_new(const uint8_t *rom, uint32_t rom_size) {
     Console *console = calloc(1u, sizeof(*console));
@@ -33,20 +36,25 @@ void console_free(Console *console) {
     free(console);
 }
 
-static void step_logged(Console *console) {
-    facts_op(console->facts, console->snes->cpu);
-    cpu_runOpcode(console->snes->cpu);
-    facts_op_done(console->facts, console->snes->cpu);
+void console_opcode(Console *console) {
+    Cpu *cpu = console->snes->cpu;
+    if (!console->facts) {
+        cpu_runOpcode(cpu);
+        return;
+    }
+    facts_op(console->facts, cpu);
+    cpu_runOpcode(cpu);
+    facts_op_done(console->facts, cpu);
 }
 
 static void run_logged(Console *console) {
     Snes *snes = console->snes;
     while (snes->inVblank) {
-        step_logged(console);
+        console_opcode(console);
     }
     uint32_t frame = snes->frames;
     while (!snes->inVblank && frame == snes->frames) {
-        step_logged(console);
+        console_opcode(console);
     }
 }
 
@@ -88,25 +96,52 @@ bool console_load(Console *console, uint8_t *data, uint32_t size) {
     return snes_loadState(console->snes, data, (int)size);
 }
 
-static uint8_t read_logged(void *mem, uint32_t address) {
+static uint8_t read_held(Console *console, uint32_t address) {
+    static const uint8_t blanking[] = {0x00u, 0x40u, 0x80u, 0xC0u};
+    Snes *snes = console->snes;
+    if ((address & 0x40FFFCu) == SOUND_PORTS) {
+        apu_runCycles(snes->apu, SOUND_CYCLES_A_READ);
+        return snes->apu->outPorts[address & 3u];
+    }
+    if ((address & 0x40FFFFu) == BLANKING) {
+        return blanking[console->polls++ & 3u];
+    }
+    return snes_cpuRead(snes, address);
+}
+
+static uint8_t read_memory(void *mem, uint32_t address) {
     Console *console = mem;
-    uint8_t value = snes_cpuRead(console->snes, address);
-    facts_read(console->facts, address, value);
+    uint8_t value = console->is_held ? read_held(console, address) : snes_cpuRead(console->snes, address);
+    if (console->facts) {
+        facts_read(console->facts, address, value);
+    }
     return value;
 }
 
-static void write_logged(void *mem, uint32_t address, uint8_t value) {
+static void write_memory(void *mem, uint32_t address, uint8_t value) {
     Console *console = mem;
-    facts_store(console->facts, console->snes, address, value);
+    if (console->facts) {
+        facts_store(console->facts, console->snes, address, value);
+    }
+    if (console->is_held) {
+        console->snes->apuCatchupCycles = 0.0;
+    }
     snes_cpuWrite(console->snes, address, value);
 }
 
-static void idle_logged(void *mem, bool waiting) {
+static void idle_memory(void *mem, bool waiting) {
     snes_cpuIdle(((Console *)mem)->snes, waiting);
 }
 
-bool console_log(Console *console) {
+void console_watch(Console *console) {
     Cpu *cpu = console->snes->cpu;
+    cpu->mem = console;
+    cpu->read = read_memory;
+    cpu->write = write_memory;
+    cpu->idle = idle_memory;
+}
+
+bool console_log(Console *console) {
     Board *board = (Board *)console->snes->cart;
     console->facts = facts_new(board->cart.rom, console->snes->ram);
     if (!console->facts) {
@@ -114,10 +149,7 @@ bool console_log(Console *console) {
     }
     board->cx4_seen = facts_cx4(console->facts);
     board->chip.seen = board->cx4_seen;
-    cpu->mem = console;
-    cpu->read = read_logged;
-    cpu->write = write_logged;
-    cpu->idle = idle_logged;
+    console_watch(console);
     return true;
 }
 

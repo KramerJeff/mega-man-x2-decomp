@@ -6,6 +6,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from tools.host import HOST_DIR, LAKESNES, LAKESNES_FILES, find_clang
+from tools.console import PLAYED
 from tools.movie import Step, load_movie
 from tools.port import PORT, compile_all, find_ported, generate, link, run, source_files
 from tools.port_chip import chip_jobs, find_jobs, write_chip_registry
@@ -18,6 +19,7 @@ WINDOW_LIBRARIES = ("user32", "gdi32", "winmm")
 MOVIES = Path(ROOT) / "movies"
 FOLDER = Path(ROOT) / "build" / "port" / "play"
 WRAM_STAGE = 0x1FAD
+STEPS_PER_REPORT = 10000
 
 
 def _compile_play(folder, sources, chip_sources, routines, names, jobs):
@@ -68,10 +70,11 @@ class Play:
         self.rom = rom
         lib.play_new.restype = lib.play_ram.restype = ctypes.c_void_p
         lib.play_message.restype = ctypes.c_char_p
-        lib.play_frame.restype = lib.play_is_c_sound.restype = ctypes.c_bool
+        lib.play_frame.restype = lib.play_step.restype = lib.play_is_c_sound.restype = ctypes.c_bool
         lib.play_sound.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int16), ctypes.c_uint32]
         lib.play_new.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_bool]
         lib.play_frame.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_bool]
+        lib.play_step.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_bool]
         lib.play_ram.argtypes = [ctypes.c_void_p, ctypes.c_bool]
         for name in ("free", "message", "is_c_sound"):
             getattr(lib, f"play_{name}").argtypes = [ctypes.c_void_p]
@@ -98,6 +101,16 @@ class Play:
                 ram[address] = value
         return self.lib.play_frame(self.play, buttons, False)
 
+    def step(self, buttons=0, kind=PLAYED, cut=0):
+        return self.lib.play_step(self.play, buttons, kind, cut, False)
+
+    def unexpected(self, expects):
+        for address, value in expects:
+            for ram in self.rams:
+                if ram[address] != value:
+                    return f"${address:04X} is {ram[address]:02X}, not {value:02X}"
+        return ""
+
 
 def hold_stage(steps):
     found = next(((n, poke) for n, step in enumerate(steps) for poke in step.pokes if poke[0] == WRAM_STAGE), None)
@@ -117,15 +130,34 @@ def verify(library, rom, steps):
     return frames, play.message
 
 
+def verify_steps(library, rom, movie, tell=lambda at: None):
+    play = Play(library, rom)
+    for number, step in enumerate(movie.steps):
+        if number % STEPS_PER_REPORT == 0:
+            tell(number)
+        wrong = play.unexpected(step.expects)
+        if wrong or not play.step(step.buttons, step.kind, step.cut):
+            return number, wrong or play.message
+    return len(movie.steps), ""
+
+
+def movie_names():
+    return [f"tas/{path.stem}" for path in sorted(MOVIES.glob("tas/*.txt"))] + sorted(path.stem for path in MOVIES.glob("*.txt"))
+
+
 def _verify_movie(job):
     library, movie = job
-    steps = [(step.buttons, step.pokes) for step in hold_stage(load_movie(MOVIES / f"{movie}.txt").steps)]
+    loaded = load_movie(MOVIES / f"{movie}.txt")
+    if loaded.is_steps:
+        tell = lambda at: print(f"{movie}: step {at} of {len(loaded.steps)}", flush=True)
+        return movie, len(loaded.steps), *verify_steps(library, load_rom(rom_path()), loaded, tell)
+    steps = [(step.buttons, step.pokes) for step in hold_stage(loaded.steps)]
     return movie, len(steps), *verify(library, load_rom(rom_path()), steps)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="play_port")
-    parser.add_argument("--movies", nargs="+", default=sorted(path.stem for path in MOVIES.glob("*.txt")))
+    parser.add_argument("--movies", nargs="+", default=movie_names())
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--build", action="store_true", help="only build mmx2.exe")
     options = parser.parse_args(argv)

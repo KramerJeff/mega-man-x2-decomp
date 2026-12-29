@@ -904,11 +904,11 @@ static void load_lights(Game *g, uint8_t shade) {
     set_ram8(g, 0x0002u, shade);
     uint16_t dp = g->dp;
     g->dp = 0u;
-    point_at_palette(g, SECTION_PALETTES_81);
+    point_at_palette(g, SIGMA_LIGHTS_PALETTE_DATA);
     g->x = 0x20u;
     g->y = ram8(g, 0x0002u);
     copy_palette_32(g);
-    point_at_palette(g, SECTION_PALETTES_82);
+    point_at_palette(g, SIGMA_LIGHTS_PALETTE_DATA_2);
     g->x = 0xA0u;
     g->y = ram8(g, 0x0002u);
     copy_palette_32(g);

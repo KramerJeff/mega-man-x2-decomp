@@ -20,14 +20,13 @@ No text in the ROM ties an official enemy name to a type. The names come from be
 ## Not tested
 
 - Remarks that start with "picture:" were made by eye.
-- A full playthrough from power-on with pad input only. The stage movies use pokes and held health. The C port's exit condition asks for a full playthrough too.
 - `mmx2.exe` has not been played by hand.
 - The traced code against the recomp's instruction list.
 - About 1,000 instructions that nothing reaches. The hints mark them as unused code.
 
 ## C port: routines not proved by running
 
-All 23 movies match on every frame. `tools.check_port` also runs each routine in random states (`docs/systems/c_port.md`), last on 2026-12-28.
+All 23 movies match on every frame, and the full playthrough on every step. `tools.check_port` also runs each routine in random states (`docs/systems/c_port.md`), last on 2026-12-28.
 
 These never got a usable state. Their C was compared with the assembly by eye:
 

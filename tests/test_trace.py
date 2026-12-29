@@ -1247,10 +1247,17 @@ def test_data_pointer_halves_ignore_the_mirror_bit():
     assert cm.data_pointer_half_sites[0x8000] == (0x0689B0, "hi")
 
 
-def test_data_pointer_halves_unused_for_sixteen_bit_immediate():
+def test_data_pointer_halves_unused_for_a_sixteen_bit_low_byte():
     cm = run({0x8000: b"\xA9\x89\x00\xA9\xB0\x00\x60"}, _data_halves(lo=0x8003), m8=False)
     assert cm.data_pointer_half_sites == {}
     assert cm.unused_hints == [("data_pointer_halves", "$00:8000")]
+
+
+def test_a_low_byte_written_over_a_whole_pointer_is_a_half():
+    chunks = {0x8000: b"\xA9\x20\x89\xE2\x20\xA9\xB0\x60"}
+    cm = run(chunks, _data_halves(lo=0x8005), m8=False)
+    assert cm.data_pointer_half_sites == {0x8005: (0x0689B0, "lo")}
+    assert cm.unused_hints == []
 
 
 def test_data_pointer_halves_unused_when_never_reached():

@@ -1,30 +1,52 @@
 from dataclasses import dataclass, field
 from itertools import groupby
 
-from tools.console import BUTTONS, button_mask
+from tools.console import BUTTONS, DROPPED, LAGGED, PLAYED, button_mask
 
 RAM_BYTES = 0x20000
+
+
+KINDS = {"lag": LAGGED, "drop": DROPPED}
+
+
+class OutOfStep(Exception):
+    pass
 
 
 @dataclass(frozen=True)
 class Step:
     buttons: int
     pokes: tuple = ()
+    kind: int = PLAYED
+    cut: int = 0
+    expects: tuple = ()
 
 
 @dataclass
 class Movie:
     steps: list = field(default_factory=list)
+    is_steps: bool = False
 
     def frames(self):
         return iter(self.steps)
 
     def play(self, console, draw=False):
-        for step in self.steps:
+        if self.is_steps:
+            console.start_steps()
+        self.play_part(console, 0, len(self.steps), draw)
+        return len(self.steps)
+
+    def play_part(self, console, first, last, draw=False):
+        for number, step in enumerate(self.steps[first:last], first + 1):
             for address, value in step.pokes:
                 console.ram[address] = value
-            console.frame(step.buttons, draw)
-        return len(self.steps)
+            for address, value in step.expects:
+                if console.ram[address] != value:
+                    raise OutOfStep(f"step {number}: ${address:04X} is {console.ram[address]:02X}, not {value:02X}")
+            if self.is_steps:
+                console.step(step.buttons, step.kind, step.cut)
+            else:
+                console.frame(step.buttons, draw)
 
 
 def _byte(address, value):
@@ -35,13 +57,26 @@ def _byte(address, value):
 
 
 def parse_movie(text):
-    steps, held, once = [], {}, {}
+    steps, held, once, expects = [], {}, {}, []
+    is_steps, cut = False, 0
     for number, line in enumerate(text.splitlines(), 1):
         words = line.split()
         if not words:
             continue
+        kind = PLAYED
         try:
             match words:
+                case ["steps"] if not steps:
+                    is_steps = True
+                    continue
+                case ["lag" | "drop" as name, names, count] if is_steps:
+                    kind, buttons, count = KINDS[name], button_mask("" if names == "none" else names), int(count)
+                case ["cut", count] if is_steps:
+                    cut = int(count)
+                    continue
+                case ["expect", address, value]:
+                    expects.append(_byte(address, value))
+                    continue
                 case ["wait", count]:
                     buttons, count = 0, int(count)
                 case ["press", names, count]:
@@ -61,9 +96,9 @@ def parse_movie(text):
             raise ValueError(f"line {number}: {error}: {line!r}") from None
         pokes = tuple(held.items())
         for _ in range(count):
-            steps.append(Step(buttons, pokes + tuple(once.items())))
-            once = {}
-    return Movie(steps)
+            steps.append(Step(buttons, pokes + tuple(once.items()), kind, cut, tuple(expects)))
+            once, expects, cut = {}, [], 0
+    return Movie(steps, is_steps)
 
 
 def load_movie(path):

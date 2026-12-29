@@ -106,7 +106,7 @@ The original empties its stack when the player skips the intro or goes back to t
 
 `python -m tools.play_port [--movies ...]` checks this. It runs the C game and the ROM beside each other, and compares after every interrupt and every frame: work RAM, video RAM, colours, sprites, Cx4 RAM, the direct page and the data bank. Three things differ from a real console:
 
-- Game logic takes no time, on both sides. So the slowdown of the real game does not happen, and a movie does not reach the same places as on the normal emulator. Stage movies hold the stage number from the first frame, or the game would load the stage before the movie picks it.
+- Game logic takes no time, on both sides. So the slowdown of the real game does not happen, except in the speedruns in `movies/tas/`: they store where the game lagged, and both sides repeat it (`docs/TAS.md`). The other movies do not reach the same places as on the normal emulator. Stage movies hold the stage number from the first frame, or the game would load the stage before the movie picks it.
 - Both sides run the original sound driver, for the same number of cycles. The C driver has its own check.
 - Not compared: `$0000-$001F`, the stacks, the saved stack pointers, and the parameter of a queued sound command that has none. The original leaves a stray value there.
 

@@ -34,6 +34,8 @@ bool cart_handleTypeState(Cart *cart, StateHandler *sh) {
 
 void cart_handleState(Cart *cart, StateHandler *sh) {
     Board *board = (Board *)cart;
+    board->chip.rom = NULL;
+    board->chip.seen = NULL;
     sh_handleByteArray(sh, (uint8_t *)&board->chip, (int)sizeof(board->chip));
     sh_handleLongLongs(sh, &board->clocks_given, NULL);
     board->chip.rom = cart->rom;

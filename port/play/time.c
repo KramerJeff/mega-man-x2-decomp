@@ -32,6 +32,11 @@ void run_sound_to(Snes *snes, uint32_t cycles) {
     snes->apuCatchupCycles = 0.0;
 }
 
+bool is_split_tick(const uint8_t *ram) {
+    uint32_t target = ram[IRQ_TARGET] | ((uint32_t)ram[IRQ_TARGET + 1u] << 8);
+    return target == SPLIT_SCREEN_IRQ && (ram[SPLIT_COUNT] & 1u) == 0u;
+}
+
 uint8_t poll_blanking(uint32_t *polls) {
     static const uint8_t phases[] = {0x00u, 0x40u, 0x80u, 0xC0u};
     return phases[(*polls)++ & 3u];

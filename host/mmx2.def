@@ -16,3 +16,6 @@ EXPORTS
     console_load
     console_log
     console_write_facts
+    console_start_steps
+    console_step
+    console_pc

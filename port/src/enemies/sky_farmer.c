@@ -254,7 +254,7 @@ ROUTINE(sky_farmer_crash) {
     if (obj8(g, OBJ_SUB_STATE) == 0u) {
         set_obj16(g, OBJ_X_SPEED, 0u);
         set_obj16(g, OBJ_Y_SPEED, 0xFE00u);
-        set_obj16(g, OBJ_HITBOX, (uint16_t)SKY_FARMER_CRASH_HITBOX);
+        set_obj16(g, OBJ_HITBOX, (uint16_t)SKY_FARMER_RUN_HITBOX);
         set_obj8(g, OBJ_X_ACCEL, 0u);
         set_obj8(g, OBJ_Y_ACCEL, 0x40u);
         add_obj8(g, OBJ_SUB_STATE, 1);

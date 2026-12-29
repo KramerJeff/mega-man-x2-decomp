@@ -1,9 +1,11 @@
 import ctypes
 
 from tools.host import load_host
+from tools.rom import fmt_addr
 
 BUTTONS = ("b", "y", "select", "start", "up", "down", "left", "right", "a", "x", "l", "r")
 PICTURE_BYTES = 512 * 480 * 4
+PLAYED, LAGGED, DROPPED = range(3)
 
 
 def button_mask(names):
@@ -35,6 +37,16 @@ class Console:
 
     def frame(self, buttons=0, draw=True):
         self.lib.console_frame(self.handle, buttons, draw)
+
+    def _check(self, is_done):
+        if not is_done:
+            raise RuntimeError(f"the game is stuck at {fmt_addr(self.lib.console_pc(self.handle))}")
+
+    def start_steps(self, moved=0):
+        self._check(self.lib.console_start_steps(self.handle, moved))
+
+    def step(self, buttons=0, kind=PLAYED, cut=0):
+        self._check(self.lib.console_step(self.handle, buttons, kind, cut))
 
     def picture(self):
         pixels = ctypes.create_string_buffer(PICTURE_BYTES)

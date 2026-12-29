@@ -34,6 +34,7 @@ Kept in the C port, because the disassembly shows them.
 | `wire_sponge_choose_attack` | Clears the last attack right after saving it, so one can repeat. |
 | `limit_x_speed` | Never limits the speed to the left. |
 | `mech_body_wait_seen` | Leaves x 16-bit; the caller then makes one stray write. |
+| `ostrich_set_run_speed` | Leaves x 16-bit. As the ostrich sets off, `ostrich_fight` reads `$36` along with its flash timer, so for one step it can pick the weakness it has while flashing. |
 | `load_demo_progress` | Clears `$7F:1FAE` and `$7F:1FB1`, not the same places in bank 0. |
 | `record_demo_start` | Its first two instructions are junk. Nothing calls it. |
 | `installer_arm_spawn_blocks`, `installer_frame_hold`, `mecha_arm_build_chain`, `zero_wait_for_player`, `serges_on_tank_enter_begin`, `hunter_tank_spawn_parts` | Do not look whether a free slot was found. |

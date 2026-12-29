@@ -1,6 +1,7 @@
 from tests.test_console import tiny_rom
+from tests.test_steps import moved_rom, scheduler_rom
 from tools.movie import parse_movie
-from tools.play_shifted import Difference, first_difference, frame_sums, saved_sums
+from tools.play_shifted import Difference, first_difference, frame_sums, moved_by, saved_sums
 
 MOVIE = "wait 2\npoke 0010 07\nwait 2\n"
 
@@ -35,3 +36,21 @@ def test_sums_are_saved_and_follow_the_movie(tmp_path):
     assert saved_sums(None, movie, tmp_path) == first
     movie.write_text(MOVIE + "wait 1\n")
     assert len(saved_sums(game, movie, tmp_path)) == len(first) + 1
+
+
+def test_the_scheduler_is_found_where_the_byte_moved_it():
+    assert moved_by(scheduler_rom(), moved_rom()) == 1
+    assert moved_by(scheduler_rom(), scheduler_rom()) == 0
+
+
+def test_a_movie_of_steps_plays_on_a_moved_game():
+    movie = parse_movie("steps\nwait 3\nlag none 1\ncut 2\nwait 2\n")
+    expected = frame_sums(scheduler_rom(), movie)
+    assert len(expected) == 6
+    assert first_difference(expected, moved_rom(), movie, 1) is None
+
+
+def test_a_moved_game_that_gets_stuck_is_a_difference():
+    movie = parse_movie("steps\nwait 3\n")
+    expected = frame_sums(scheduler_rom(), movie)
+    assert first_difference(expected, rom("80FE"), movie) == Difference(1, "stuck")

@@ -1,6 +1,7 @@
 import pytest
 
-from tools.movie import Movie, Recorder, Step, parse_movie, write_movie
+from tools.console import DROPPED, LAGGED, PLAYED
+from tools.movie import Movie, OutOfStep, Recorder, Step, parse_movie, write_movie
 
 
 def frames(text):
@@ -77,3 +78,56 @@ def test_recorder_writes_what_it_did():
 def test_recorder_gives_up():
     with pytest.raises(TimeoutError):
         Recorder(Counter()).until(lambda ram: False, limit=5)
+
+
+def test_a_steps_movie_holds_the_timing_of_a_tas():
+    movie = parse_movie("steps\nexpect 0010 07\nwait 1\nlag y 2\ndrop none 1\ncut 3\npress b+right 1\n")
+    assert movie.is_steps
+    assert [(step.kind, step.cut, step.buttons) for step in movie.steps] == [
+        (PLAYED, 0, 0), (LAGGED, 0, 2), (LAGGED, 0, 2), (DROPPED, 0, 0), (PLAYED, 3, 0x81),
+    ]
+    assert movie.steps[0].expects == ((0x10, 7),)
+    assert movie.steps[1].expects == ()
+
+
+@pytest.mark.parametrize("line", ["lag y 1", "drop none 1", "cut 2"])
+def test_tas_timing_needs_a_steps_movie(line):
+    with pytest.raises(ValueError, match="line 1"):
+        parse_movie(line)
+
+
+class Stepper:
+    def __init__(self):
+        self.ram = bytearray(0x20000)
+        self.done = []
+
+    def start_steps(self):
+        self.done.append("start")
+
+    def step(self, buttons, kind, cut):
+        self.done.append((buttons, kind, cut))
+
+
+def test_a_steps_movie_is_played_in_steps():
+    console = Stepper()
+    assert parse_movie("steps\nwait 1\ncut 2\npress b 1\n").play(console) == 2
+    assert console.done == ["start", (0, PLAYED, 0), (1, PLAYED, 2)]
+
+
+def test_a_broken_expect_names_the_step():
+    movie = parse_movie("steps\nwait 4\nexpect 0010 07\nwait 1\n")
+    with pytest.raises(OutOfStep, match=r"step 5: \$0010 is 00, not 07"):
+        movie.play(Stepper())
+
+
+def test_part_of_a_movie_can_be_played():
+    movie = parse_movie("steps\nwait 1\npress b 1\npress y 1\nwait 1\n")
+    console = Stepper()
+    movie.play_part(console, 1, 3)
+    assert console.done == [(1, PLAYED, 0), (2, PLAYED, 0)]
+
+
+def test_a_broken_expect_in_a_part_names_the_step_of_the_whole():
+    movie = parse_movie("steps\nwait 4\nexpect 0010 07\nwait 1\n")
+    with pytest.raises(OutOfStep, match="step 5"):
+        movie.play_part(Stepper(), 3, 5)

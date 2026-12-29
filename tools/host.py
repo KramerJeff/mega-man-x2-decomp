@@ -96,4 +96,10 @@ def load_host():
     lib.console_log.argtypes = [ctypes.c_void_p]
     lib.console_write_facts.restype = ctypes.c_bool
     lib.console_write_facts.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    lib.console_start_steps.restype = ctypes.c_bool
+    lib.console_start_steps.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    lib.console_step.restype = ctypes.c_bool
+    lib.console_step.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
+    lib.console_pc.restype = ctypes.c_uint32
+    lib.console_pc.argtypes = [ctypes.c_void_p]
     return lib

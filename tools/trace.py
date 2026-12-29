@@ -216,6 +216,7 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
         data_half_sites[canonical(dh.hi)] = (dh, "hi")
         data_half_sites[canonical(dh.lo)] = (dh, "lo")
     data_half_values = {}
+    whole_loads = set()
     logged = hints.logged_pointers
     for at, bank in logged.loads.items():
         if at not in pointers and at not in pair_sites and at not in data_pointers:
@@ -468,17 +469,20 @@ def trace(rom, entries, hints, auto_tables=True, structs=None):
                     cm.data_pointer_pair_sites[bank[0]] = (dest, "bank")
 
             data_half = data_half_sites.get(addr)
-            if data_half is not None and size == 2 and (instr.mnemonic, instr.mode) in HALF_LOADS:
+            if data_half is not None and (size == 2 or data_half[1] == "hi") and (instr.mnemonic, instr.mode) in HALF_LOADS:
                 hint, part = data_half
                 key = canonical(hint.hi)
-                data_half_values[(key, part)] = (addr, instr.operand)
+                data_half_values[(key, part)] = (addr, instr.operand if size == 2 else instr.operand >> 8)
+                if size == 3:
+                    whole_loads.add(addr)
                 hi = data_half_values.get((key, "hi"))
                 lo = data_half_values.get((key, "lo"))
                 if hi is not None and lo is not None and (key, "done") not in data_half_values:
                     data_half_values[(key, "done")] = True
                     used.add(("data_pointer_halves", key))
                     dest = canonical(((hint.bank & 0x7F) << 16) | (hi[1] << 8) | lo[1])
-                    cm.data_pointer_half_sites[hi[0]] = (dest, "hi")
+                    if hi[0] not in whole_loads:
+                        cm.data_pointer_half_sites[hi[0]] = (dest, "hi")
                     cm.data_pointer_half_sites[lo[0]] = (dest, "lo")
 
             half = half_sites.get(addr)

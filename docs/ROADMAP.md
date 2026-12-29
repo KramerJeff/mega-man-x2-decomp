@@ -98,9 +98,11 @@ Also left for later: the sound parts of `emit` (Phase 6), the X1 forms in `offse
 
 Exit: `check_build` prints `MATCH` from a trace of the reset vector alone, with the rest as `db`.
 
-### Phase 2: ground truth from play (1 day; the full playthrough and step 4 are still open)
+### Phase 2: ground truth from play (1 day; step 4 is still open)
 
 Result: LakeSnes has no Cx4, so `host/` adds our own core. 23 movies start at power-on. They cover every stage, the attract mode, options, right and wrong passwords, deaths, game over, stage clears and the ending with its credits. The stage and ending movies use pokes. The logs hold 52,046 instructions, and all but two are traced (`docs/systems/quirks.md`). The ending scene code never reads the Zero parts, so there is one ending scene, not two.
+
+The full playthrough (2026-12-29) is `movies/tas/5628m.txt`, a tool-assisted speedrun by Akiteru: 130,959 steps from power-on to the last credits screen, with pad input only. `docs/TAS.md` tells how it was imported. With it the logs hold 80,747 instructions. The 28,701 new ones were all traced already.
 
 1. Pick the logging emulator. First choice is the LakeSnes core X1 used, if it runs the Cx4. If not, drive Mesen2 by Lua script.
 2. Record input movies: one full playthrough, plus short ones per stage, password screen, deaths and both endings.
@@ -129,9 +131,9 @@ Result: all 3,051 instructions are asar macros, one per Cx4 instruction, and no 
 
 Exit: no Cx4 program byte is `db`.
 
-### Phase 5: typed data and relocation (done 2026-12-23, without a full playthrough)
+### Phase 5: typed data and relocation (done 2026-12-29)
 
-Result: raw data refs 0. With an extra byte in every bank that has room, all 23 movies draw the same as on the original. The full playthrough movie does not exist yet (Phase 2), so pointers no movie reaches are found by reading the code, not by play. The emulator logs which ROM bytes each address came from, and those pointers are labels. Notes are in `docs/systems/data_formats.md`.
+Result: raw data refs 0. With an extra byte in every bank that has room, all 23 movies draw the same as on the original. So does the full playthrough (Phase 2). It found two pointers the short movies never used, and reading the code for more of the same kind found 26 others. The emulator logs which ROM bytes each address came from, and those pointers are labels. Notes are in `docs/systems/data_formats.md`.
 
 1. Data bank tracking, data labels, `data_tables`, `record_pointers`, `offset_tables`.
 2. Stage data: layouts, screens, chunks, blocks, collision.
@@ -169,9 +171,9 @@ Exit: named routines 100%, named data labels 100%, one note per system.
 
 Exit: every "Done" line at the top of this file holds, except the C port line.
 
-### Phase 9: behavioural C port (all but the playthrough movie, 2026-12-24)
+### Phase 9: behavioural C port (done 2026-12-29)
 
-Result: every entry point, the Cx4 program and the sound driver are in C. The game matches the ROM on all 143,058 frames of the 23 movies. The exit asks for a full playthrough movie, which does not exist yet: the stage and ending movies use pokes. Routines that still differ in made-up states are in `docs/OPEN_ISSUES.md`.
+Result: every entry point, the Cx4 program and the sound driver are in C. The game matches the ROM on all 143,058 frames of the 23 movies. It also matches on all 130,959 steps of the full playthrough (Phase 2), which found one mistake in the C, in the Overdrive Ostrich fight. Routines that still differ in made-up states are in `docs/OPEN_ISSUES.md`.
 
 A C port cannot match bytes. It is proved by playing in step with the ROM.
 

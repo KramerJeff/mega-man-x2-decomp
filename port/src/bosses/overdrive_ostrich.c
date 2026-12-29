@@ -434,8 +434,14 @@ static bool running_into_player(Game *g) {
     return g->c;
 }
 
+static bool is_winding_up(const Game *g) {
+    uint8_t attack = obj8(g, OBJ_SUB_STATE);
+    return (attack == 4u || attack == 6u) && obj8(g, OBJ_STEP) == 4u;
+}
+
 ROUTINE(ostrich_fight) {
     end_if_player_dead(g);
+    bool was_winding_up = is_winding_up(g);
     use_palette(g);
     g->x = obj8(g, OBJ_SUB_STATE);
     switch (g->x) {
@@ -449,7 +455,8 @@ ROUTINE(ostrich_fight) {
     case 0xEu: ostrich_return_from_far(g); break;
     default: break;
     }
-    g->x = obj8(g, FLASH_TIMER);
+    bool wide = was_winding_up && obj8(g, OBJ_STEP) == 6u;
+    g->x = wide ? obj16(g, FLASH_TIMER) : obj8(g, FLASH_TIMER);
     set_obj8(g, OBJ_WEAKNESS, (uint8_t)((g->x != 0u ? 5u : 0x0Du) & obj8(g, WEAKNESS_MASK)));
     set_a8(g, obj8(g, OBJ_WEAKNESS));
     hurt_player_on_touch(g);
