@@ -21,7 +21,6 @@ No text in the ROM ties an official enemy name to a type. The names come from be
 
 - Remarks that start with "picture:" were made by eye.
 - `mmx2.exe` has not been played by hand.
-- The traced code against the recomp's instruction list.
 - About 1,000 instructions that nothing reaches. The hints mark them as unused code.
 
 ## C port: routines not proved by running
